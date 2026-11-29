@@ -72,9 +72,15 @@ func (s recipe) write(w io.Writer) {
 	fmt.Fprint(w, "5. Check that kmd reaches it:\n\n   kmd --ai-check\n")
 }
 
-const linuxInstall = `   # the release archive for your platform from
-   # https://github.com/ggml-org/llama.cpp/releases, or brew install llama.cpp
-   # (distribution packages are often too old)
+// linuxInstall points at the release archives. The plain one runs on the
+// CPU only: with a GPU, the cuda or vulkan one generated 4–5 times faster and
+// summarised 3–6 times sooner (docs/experimental/ai.md, "In the viewer"),
+// and llama serve puts the whole model on the GPU by itself.
+const linuxInstall = `   # a release archive from https://github.com/ggml-org/llama.cpp/releases:
+   #   NVIDIA GPU:  ubuntu-cuda-..., and its cudart-... archive in the same folder
+   #   other GPU:   ubuntu-vulkan-...
+   #   no GPU:      ubuntu-x64 (CPU only, much slower)
+   # or brew install llama.cpp; distribution packages are often too old.
 `
 
 func (s recipe) install(w io.Writer) {

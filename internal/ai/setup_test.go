@@ -61,6 +61,7 @@ func TestSetupLinux(t *testing.T) {
 		SetupEnv{GOOS: "linux", ConfigFile: "/home/u/.config/kmd/config", Llama: "/home/u/.local/bin/llama"})
 	wantAll(t, "linux", got,
 		"https://github.com/ggml-org/llama.cpp/releases",
+		"ubuntu-cuda", "cudart-", "ubuntu-vulkan", "ubuntu-x64",
 		"llama download -hf "+modelRef,
 		"mkdir -p /home/u/.config/kmd && (umask 077; head -c 32 /dev/urandom | base64 > /home/u/.config/kmd/ai-key)",
 		"[ ! -S /run/user/1000/kmd-llama.sock ] || rm -f -- /run/user/1000/kmd-llama.sock; llama serve ",

@@ -16,8 +16,8 @@ import (
 // nil in the default build, where s and a do nothing
 // (docs/experimental/ai.md).
 
-// maxQuestion caps the question typed after a, in characters: 256 take at
-// most the 1 KiB the assistant sends of a question.
+// maxQuestion caps the question typed after a, in characters: 256 are at
+// most 1 KiB of UTF-8, all of which internal/ai sends.
 const maxQuestion = 256
 
 // Assistant is the viewer's way into the experimental local AI.
@@ -75,11 +75,14 @@ type panel struct {
 // toggleSummary opens a summary in the panel or, when it shows one
 // already, closes it.
 func (m *model) toggleSummary() {
-	if m.panel != nil && m.panel.question == "" {
+	switch {
+	case m.panel != nil && m.panel.question == "":
 		m.closePanel()
-		return
+	case m.page.Source == "":
+		m.msg = "no Markdown source to summarise here"
+	default:
+		m.ask("")
 	}
-	m.ask("")
 }
 
 // openAsk opens the prompt for a question about the page (a).
@@ -91,14 +94,9 @@ func (m *model) openAsk() {
 	m.prompt, m.input = askPrompt, nil
 }
 
-// ask asks the assistant about the page on screen, for a summary when
-// question is "", and shows the answer in the panel in place of what it
-// held.
+// ask asks the assistant about the page on screen, which has a source,
+// for a summary when question is "", and shows the answer in the panel.
 func (m *model) ask(question string) {
-	if m.page.Source == "" {
-		m.msg = "no Markdown source to summarise here"
-		return
-	}
 	src, heading, top := m.page.Source, "", m.section()
 	if top >= 0 {
 		heading = m.page.Headings[top].Text // read now: the page may change while the stream runs
@@ -113,13 +111,14 @@ func (m *model) ask(question string) {
 		m.msg = errText(err)
 		return
 	}
-	m.closePanel()
 	m.openPanel(run, question)
 }
 
-// openPanel shows the panel and runs the stream in the background, where
-// the answer is also rendered, for the width the terminal has now.
+// openPanel shows the panel, in place of what it held, and runs the
+// stream in the background, where the answer is also rendered, for the
+// width the terminal has now.
 func (m *model) openPanel(run Stream, question string) {
+	m.closePanel()
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &panel{cancel: cancel, task: newTask(), question: question, cols: m.cols}
 	m.panel = s
@@ -218,17 +217,20 @@ func (m *model) drawPanel(b *strings.Builder) {
 	s, row := m.panel, m.viewH()
 	m.scrollPanel(0) // keep top in range: the panel or the answer changed size
 	lines := m.panelLines()
-	title := " " + s.title()
+	state := ""
 	switch {
 	case !s.done && lines == nil && s.answer.Thinking:
-		title += " · thinking…"
+		state = " · thinking…"
 	case !s.done && lines == nil:
-		title += " · waiting for the local AI…"
+		state = " · waiting for the local AI…"
 	case !s.done:
-		title += " · writing…"
+		state = " · writing…"
 	}
 	hint := " J K scroll · Esc close "
-	title = clip(title, max(m.cols-styled.Width(hint)-2, 4)) + " "
+	// a long question gives way, so the state stays in sight
+	room := m.cols - styled.Width(hint) - 2
+	title := " " + clip(s.title(), max(room-styled.Width(state)-1, 4)) + state
+	title = clip(title, max(room, 4)) + " "
 	moveTo(b, row, 0)
 	b.WriteString(m.opt.Bar + title + strings.Repeat("─", max(m.cols-styled.Width(title)-styled.Width(hint), 0)) + hint + reset)
 	for y := 1; y < rows; y++ {

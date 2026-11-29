@@ -192,6 +192,13 @@ func (h *harness) keys(ks ...string) {
 	}
 }
 
+// typeText types s into the viewer, one key per character.
+func (h *harness) typeText(s string) {
+	for _, r := range s {
+		h.handle(key{name: "char", r: r})
+	}
+}
+
 func (h *harness) selHref() string {
 	if h.sel < 0 {
 		return ""

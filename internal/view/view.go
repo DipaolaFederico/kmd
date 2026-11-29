@@ -100,8 +100,8 @@ type Options struct {
 	Root string
 
 	// Assistant, when set, summarises the page on screen (s) and answers
-	// questions about it (a). It exists
-	// only in builds with the experimental AI (-tags kmdai).
+	// questions about it (a). It exists only in builds with the
+	// experimental AI (-tags kmdai).
 	Assistant Assistant
 }
 
@@ -109,6 +109,7 @@ type Options struct {
 const (
 	searchPrompt = "/"
 	askPrompt    = "Ask: "
+	maxSearch    = 200 // characters of a search; maxQuestion caps a question
 )
 
 // entry is a history position.

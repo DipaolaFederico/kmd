@@ -59,8 +59,11 @@ func (a *assistant) Ask(q view.Query) (view.Stream, error) {
 				text, about = src, "“"+heading+"”"
 			}
 		}
-		req, truncated := ai.Summary(text)
-		if q.Question != "" {
+		var req ai.Request
+		var truncated bool
+		if q.Question == "" {
+			req, truncated = ai.Summary(text)
+		} else {
 			req, truncated = ai.Question(text, q.Question)
 		}
 		if truncated {

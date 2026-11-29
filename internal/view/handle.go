@@ -138,16 +138,15 @@ func (m *model) handle(k key) {
 func (m *model) handlePrompt(k key) {
 	switch k.name {
 	case "enter":
-		text := string(m.input)
-		if m.prompt == askPrompt {
-			m.prompt = ""
-			if strings.TrimSpace(text) != "" {
-				m.ask(text)
-			}
-			return
+		text, prompt := string(m.input), m.prompt
+		m.prompt = ""
+		switch {
+		case prompt == searchPrompt:
+			m.sel = -1
+			m.search(text)
+		case strings.TrimSpace(text) != "":
+			m.ask(text)
 		}
-		m.prompt, m.sel = "", -1
-		m.search(text)
 	case "esc", "ctrl-c", "ctrl-g":
 		m.prompt = ""
 	case "backspace":
@@ -159,7 +158,7 @@ func (m *model) handlePrompt(k key) {
 	case "ctrl-u":
 		m.input = nil
 	case "char":
-		limit := 200
+		limit := maxSearch
 		if m.prompt == askPrompt {
 			limit = maxQuestion
 		}

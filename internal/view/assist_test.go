@@ -64,7 +64,7 @@ func numberedLines(n int) func(int) []string {
 	}
 }
 
-func summaryHarness(t *testing.T) (*harness, *fakeAssistant) {
+func assistHarness(t *testing.T) (*harness, *fakeAssistant) {
 	t.Helper()
 	h := newHarness(t, fixture(t))
 	f := newFakeAssistant()
@@ -104,7 +104,7 @@ func cancelled(t *testing.T, f *fakeAssistant) {
 }
 
 func TestSummaryPanelStreams(t *testing.T) {
-	h, f := summaryHarness(t)
+	h, f := assistHarness(t)
 	h.keys("]") // to the section "Mapa"
 	rows := h.viewH()
 	h.keys("s")
@@ -181,7 +181,7 @@ func TestSummaryPanelStreams(t *testing.T) {
 }
 
 func TestSummaryCancelLeavesNothingRunning(t *testing.T) {
-	h, f := summaryHarness(t)
+	h, f := assistHarness(t)
 	before := runtime.NumGoroutine()
 	h.keys("s")
 	h.sendAnswer(t, f, Answer{About: "the document", Lines: numberedLines(2)})
@@ -208,7 +208,7 @@ func TestSummaryCancelLeavesNothingRunning(t *testing.T) {
 }
 
 func TestSummaryClosesWithTheDocument(t *testing.T) {
-	h, f := summaryHarness(t)
+	h, f := assistHarness(t)
 	h.keys("s")
 	h.selectLink(t, "one.md")
 	h.keys("enter")
@@ -224,7 +224,7 @@ func TestSummaryClosesWithTheDocument(t *testing.T) {
 }
 
 func TestSummaryErrors(t *testing.T) {
-	h, f := summaryHarness(t)
+	h, f := assistHarness(t)
 	f.err = errors.New("the local AI is off")
 	h.keys("s")
 	if h.panel != nil || h.msg != "the local AI is off" {
@@ -274,15 +274,8 @@ func TestSummaryNeedsAnAssistant(t *testing.T) {
 	}
 }
 
-// typeText types s into the viewer, one key per character.
-func (h *harness) typeText(s string) {
-	for _, r := range s {
-		h.handle(key{name: "char", r: r})
-	}
-}
-
 func TestAskPanelStreams(t *testing.T) {
-	h, f := summaryHarness(t)
+	h, f := assistHarness(t)
 	h.keys("a")
 	h.typeText("Qué es?")
 	if s := stripEscapes(h.screen()); !strings.Contains(s, "Ask: Qué es?") {
@@ -326,7 +319,7 @@ func TestAskPanelStreams(t *testing.T) {
 }
 
 func TestAskPrompt(t *testing.T) {
-	h, f := summaryHarness(t)
+	h, f := assistHarness(t)
 	h.keys("a")
 	h.typeText("never sent")
 	h.keys("esc")
@@ -340,6 +333,14 @@ func TestAskPrompt(t *testing.T) {
 		t.Errorf("the question is %d characters, want at most %d", len(h.input), maxQuestion)
 	}
 	h.keys("esc")
+	h.keys("a")
+	h.typeText(strings.Repeat("long question ", 20))
+	h.keys("enter")
+	if s := stripEscapes(h.screen()); !strings.Contains(s, "… · waiting for the local AI…") {
+		t.Errorf("a long question hides the panel's state:\n%s", s)
+	}
+	h.keys("esc")
+	cancelled(t, f)
 	// keys typed in the prompt do not act on the page
 	top := h.top
 	h.keys("a", "j", "q", "s", "esc")

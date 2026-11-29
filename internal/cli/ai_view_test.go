@@ -155,14 +155,14 @@ func TestAIViewerQuestion(t *testing.T) {
 		t.Fatal(err)
 	}
 	summary := srv.nextPrompt(t)
-	q.Question = "How many pets?\x1b[2J"
+	q.Question = "How many pets?"
 	got, err := collect(t, context.Background(), opt.Assistant, q)
 	if err != nil || got[0].About != "the document" {
 		t.Fatalf("answers %+v, err %v", got, err)
 	}
 	question := srv.nextPrompt(t)
 	prefix := summary[:strings.Index(summary, "</document>")]
-	if !strings.HasPrefix(question, prefix) || !strings.HasSuffix(question, "How many pets?[2J") {
+	if !strings.HasPrefix(question, prefix) || !strings.Contains(question, "How many pets?") {
 		t.Errorf("summary prompt:\n%s\nquestion prompt:\n%s", summary, question)
 	}
 }

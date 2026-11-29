@@ -158,6 +158,7 @@ type model struct {
 	pick    *picker           // file picker (o, S), kept while documents are read
 	picking bool              // the picker is on screen
 	bg      chan func(*model) // results of background work, applied by the loop
+	now     func() time.Time  // the clock of the panel's seconds: time.Now but in tests
 
 	panel *panel // the assistant's panel (s, a), nil when closed
 
@@ -254,7 +255,7 @@ func (m *model) reloadIfChanged() bool {
 const maxMatches = 10000
 
 func newModel(opt Options, cols, rows int) (*model, error) {
-	m := &model{opt: opt, cols: cols, rows: rows, sel: -1, path: opt.Start, bg: make(chan func(*model), 16)}
+	m := &model{opt: opt, cols: cols, rows: rows, sel: -1, path: opt.Start, bg: make(chan func(*model), 16), now: time.Now}
 	if opt.Slides != nil {
 		return m, m.loadSlides(0, 0)
 	}

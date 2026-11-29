@@ -19,3 +19,13 @@ func resolveAI(cfg config, env Env) aiSettings {
 
 // describe adds nothing to kmd --config: the AI does not exist in this build.
 func (aiSettings) describe(map[string]string) {}
+
+// aiFlags is empty: --ai-setup and --ai-check exist only with the AI.
+type aiFlags struct{}
+
+func (*aiFlags) register(func(*bool, ...string)) {}
+
+func (aiFlags) asked() bool { return false }
+
+// runAI never runs: asked is always false.
+func runAI(Env, aiFlags, config, aiSettings) int { return 0 }

@@ -99,6 +99,7 @@ type options struct {
 	showConfig   bool
 	completion   string
 	version      bool
+	ai           aiFlags
 	files        []string
 	explicitFlag map[string]bool
 }
@@ -211,6 +212,7 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	boolean(&o.listThemes, "list-themes")
 	boolean(&o.showConfig, "config")
 	boolean(&o.version, "v", "version")
+	o.ai.register(boolean)
 
 	var rest []string
 	for i, a := range args {
@@ -542,6 +544,8 @@ func Run(env Env) int {
 		return listThemes(env, s)
 	case o.showConfig:
 		return showConfig(env, cfg, s)
+	case o.ai.asked():
+		return runAI(env, o.ai, cfg, s.ai)
 	}
 
 	if len(o.files) == 0 {

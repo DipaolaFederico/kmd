@@ -89,17 +89,20 @@ issue #44.
 With `ai = on`, `s` opens a panel under the page and streams into it a
 summary of the document or, when the document is longer than the 32 KiB a
 request carries, of the section at the top of the screen (its heading with
-everything under it). The panel's title says which, and says "thinking…"
-while the model reasons before it writes. The page above keeps scrolling
-and its links keep working; `J` and `K` (or the wheel over the panel)
-scroll the summary; `Esc` or `s` cancels the request and closes the panel,
-as does opening another document. Errors, and `ai = off`, show in the
-status bar. The summary is made from the Markdown source, so it is not
-available for a `--section`.
+everything under it); above the first heading, the document's first
+32 KiB. The panel's title says which, and says "thinking…" while the model
+reasons before it writes. The page above keeps scrolling and its links keep
+working; `J` and `K` (or the wheel over the panel) scroll the summary;
+`Esc` or `s` cancels the request and closes the panel, as does opening
+another document, and `s` again asks anew (the server's prompt cache makes
+a second request about the same text start sooner). Errors, an empty
+answer and `ai = off` show in the status bar. The summary is made from the
+Markdown source the page was rendered from, so it is not available for a
+`--section`.
 
 On the machine of #44 (Intel Core i9-13900K, CPU only, LFM3-VL-2B Q4_0),
-an 8.6 KB document was summarised in 35 s (first reasoning after 6 s, the
-answer started at 27 s) and a 23 KB one in 59 s (answer from 37 s);
+an 8.4 KiB document was summarised in 35 s (first reasoning after 6 s, the
+answer started at 27 s) and a 22.4 KiB one in 59 s (answer from 37 s);
 rendering the growing answer, which happens at most every 100 ms, took
 under 1 ms each time. The model's reasoning sometimes uses most of the
 2048 tokens of `max_tokens`, and the summary is then cut short, which the

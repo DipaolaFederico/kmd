@@ -984,7 +984,7 @@ func runViewer(env Env, o options, s settings, in *sources, watch bool, first *v
 	}
 	opt := view.Options{Load: load, Start: start, Mouse: s.mouse, Watch: watch, Poll: env.Poll,
 		Select: sel, Match: match, Bar: bar, First: first, FirstCols: firstCols, Root: root}
-	s.ai.attach(&opt, env, o, s, in, start)
+	attachAI(&opt, o, s, start)
 	if env.View != nil {
 		return env.View(opt)
 	}

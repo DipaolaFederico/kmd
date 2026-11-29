@@ -31,8 +31,8 @@ func (*aiFlags) register(func(*bool, ...string)) {}
 
 func (aiFlags) asked() bool { return false }
 
-// attach leaves the viewer without an assistant: s does nothing.
-func (aiSettings) attach(*view.Options, Env, options, settings, *sources, string) {}
+// attachAI leaves the viewer without an assistant: s does nothing.
+func attachAI(*view.Options, options, settings, string) {}
 
 // runAI never runs: asked is always false.
 func runAI(Env, aiFlags, config, aiSettings) int { return 0 }

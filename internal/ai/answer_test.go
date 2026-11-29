@@ -136,7 +136,7 @@ func TestUnfence(t *testing.T) {
 // A server that ignores max_tokens costs a bounded render.
 func TestRenderAnswerIsBounded(t *testing.T) {
 	res := RenderAnswer(strings.Repeat("word ", 1<<20), render.Options{Width: 60})
-	if len(res.Text) > 2*maxAnswer {
-		t.Errorf("rendered %d bytes of a 5 MiB answer, limit %d", len(res.Text), 2*maxAnswer)
+	if len(res.Text) > 2*MaxAnswer {
+		t.Errorf("rendered %d bytes of a 5 MiB answer, limit %d", len(res.Text), 2*MaxAnswer)
 	}
 }

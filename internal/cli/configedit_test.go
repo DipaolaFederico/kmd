@@ -62,7 +62,7 @@ func TestSetKeepsTheRestOfTheFile(t *testing.T) {
 		t.Errorf("mode %v, want the file's own 0640", st.Mode())
 	}
 	r = editRun(t, cfg, []string{"--config"})
-	if !strings.Contains(r.out, "theme        nord") || !strings.Contains(r.out, "pager        (disabled)") {
+	if !strings.Contains(r.out, setting("theme", "nord")) || !strings.Contains(r.out, setting("pager", "(disabled)")) {
 		t.Errorf("kmd --config after --set:\n%s", r.out)
 	}
 }

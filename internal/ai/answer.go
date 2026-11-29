@@ -9,10 +9,11 @@ import (
 	"github.com/DipaolaFederico/kmd/internal/render"
 )
 
-// maxAnswer bounds the text RenderAnswer renders. A real answer is a few
-// KB (answerTokens); only a server ignoring max_tokens sends more, up to
-// the 8 MiB response cap, which takes a third of a second to render.
-const maxAnswer = 256 << 10
+// MaxAnswer bounds the text RenderAnswer renders, and so what a caller
+// needs to keep of a streamed answer. A real answer is a few KB
+// (answerTokens); only a server ignoring max_tokens sends more, up to the
+// 8 MiB response cap, which takes a third of a second to render.
+const MaxAnswer = 256 << 10
 
 // RenderAnswer renders the model's answer, or its reasoning, through kmd's
 // Markdown pipeline, which removes terminal escapes and unsafe URLs exactly
@@ -28,7 +29,7 @@ func RenderAnswer(answer string, o render.Options) render.Result {
 		Math: o.Math, Diagrams: o.Diagrams,
 		BaseDir: o.BaseDir, BaseURL: o.BaseURL,
 	}
-	return render.Render(md.Parse(unfence(cut(answer, maxAnswer)), md.GFM), safe)
+	return render.Render(md.Parse(unfence(cut(answer, MaxAnswer)), md.GFM), safe)
 }
 
 // unfence unwraps an answer that is one ```markdown block, which small

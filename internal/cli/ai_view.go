@@ -1,0 +1,111 @@
+//go:build kmdai
+
+package cli
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/DipaolaFederico/kmd/internal/ai"
+	"github.com/DipaolaFederico/kmd/internal/render"
+	"github.com/DipaolaFederico/kmd/internal/view"
+)
+
+var errAIOff = errors.New("the AI is off: set ai = on in the config file — see kmd --ai-setup")
+
+// redrawEvery bounds how often the growing answer is handed to the viewer,
+// which renders it again whole each time.
+const redrawEvery = 100 * time.Millisecond
+
+// attachAI gives the viewer the experimental assistant. Answers about a
+// page are rendered like it: s's settings, and links resolved as its
+// document's when it shows one.
+func attachAI(opt *view.Options, o options, s settings, start string) {
+	a := &assistant{err: errAIOff, settings: s, files: func(path string) []string {
+		return pageOptions(o, start, path).files
+	}}
+	if s.ai.on {
+		a.client, a.err = ai.New(s.ai.Config)
+	}
+	opt.Assistant = a
+}
+
+// assistant summarises the viewer's pages with the local AI server.
+type assistant struct {
+	client   *ai.Client
+	err      error // why there is no client: the AI is off, or misconfigured
+	settings settings
+	files    func(path string) []string // the documents of the page at path
+}
+
+// Summary summarises the whole document when it fits in a request, else
+// the section on screen (or the document cut short, above the first
+// heading).
+func (a *assistant) Summary(q view.Query) (view.Stream, error) {
+	if a.err != nil {
+		return nil, a.err
+	}
+	opts := a.answerOptions(q.Path)
+	return func(ctx context.Context, on func(view.Answer)) error {
+		text, about := q.Document, "the document"
+		if !ai.Fits(text) {
+			if src, heading := q.Section(); src != "" {
+				text, about = src, "“"+heading+"”"
+			}
+		}
+		req, truncated := ai.Summary(text)
+		if truncated {
+			about += " (its first " + strconv.Itoa(ai.MaxInput>>10) + " KiB)"
+		}
+		return a.stream(ctx, req, view.Answer{About: about}, opts, on)
+	}, nil
+}
+
+// answerOptions renders an answer about the page at path for a panel cols
+// wide, with the links of a single document's page resolved as its own.
+func (a *assistant) answerOptions(path string) func(cols int) render.Options {
+	name, dir := "", ""
+	if files := a.files(path); len(files) == 1 {
+		name = files[0]
+		dir = docBase(name, name != "-" && isDir(name))
+	}
+	return func(cols int) render.Options { return viewerSettings(a.settings, cols).docOptions(name, dir) }
+}
+
+// stream runs req and hands the answer to on as it grows, at most every
+// redrawEvery and once more at the end. Only what can be rendered is kept.
+func (a *assistant) stream(ctx context.Context, req ai.Request, ans view.Answer, opts func(int) render.Options, on func(view.Answer)) error {
+	on(ans)
+	var text strings.Builder
+	var last time.Time
+	update := func() {
+		answer := text.String()
+		ans.Thinking = false
+		ans.Lines = func(cols int) []string {
+			r := ai.RenderAnswer(answer, opts(cols)) // the model's text is hostile
+			return strings.Split(strings.Trim(r.Text, "\n"), "\n")
+		}
+		on(ans)
+		last = time.Now()
+	}
+	err := a.client.Chat(ctx, req, func(d ai.Delta) error {
+		switch {
+		case d.Content != "" && text.Len() < ai.MaxAnswer:
+			text.WriteString(d.Content)
+			if time.Since(last) >= redrawEvery {
+				update()
+			}
+		case d.Reasoning != "" && text.Len() == 0 && !ans.Thinking:
+			ans.Thinking = true
+			on(ans)
+		}
+		return nil
+	})
+	if text.Len() > 0 {
+		update()
+	}
+	return err
+}

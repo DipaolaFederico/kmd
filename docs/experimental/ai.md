@@ -13,8 +13,9 @@ talks to it. The plan is tracked in the GitHub issues labelled
 ## Status
 
 The build tag, the configuration keys, the CI job, the client in
-`internal/ai`, the prompts, the rendering of answers, `--ai-setup` and
-`--ai-check` exist. The viewer does not use the assistant yet (#49–#51).
+`internal/ai`, the prompts, the rendering of answers, `--ai-setup`,
+`--ai-check` and the summary in the viewer (`s`) exist. Questions (#50)
+and image descriptions (#51) do not yet.
 
 ## Building
 
@@ -83,6 +84,32 @@ The reference model is
 `Q4_0`) served by llama.cpp's `llama serve`; measurements on a CPU are in
 issue #44.
 
+## In the viewer
+
+With `ai = on`, `s` opens a panel under the page and streams into it a
+summary of the document or, when the document is longer than the 32 KiB a
+request carries, of the section at the top of the screen (its heading with
+everything under it); above the first heading, the document's first
+32 KiB. The panel's title says which, and says "thinking…" while the model
+reasons before it writes. The page above keeps scrolling and its links keep
+working; `J` and `K` (or the wheel over the panel) scroll the summary;
+`Esc` or `s` cancels the request and closes the panel, as does opening
+another document, and `s` again asks anew (the server's prompt cache makes
+a second request about the same text start sooner). Errors, an empty
+answer and `ai = off` show in the status bar. The summary is made from the
+Markdown source the page was rendered from, so it is not available for a
+`--section`.
+
+On the machine of #44 (Intel Core i9-13900K, CPU only, LFM3-VL-2B Q4_0),
+with `max_tokens` at 3072, six summaries of 1.1 to 22.4 KiB documents all
+ended on their own, after 628 to 1805 tokens, in 15 to 56 s; the answer
+started after 11 to 38 s of reasoning. Rendering the growing answer,
+which happens at most every 100 ms, took under 1 ms each time. At 2048,
+the reasoning reached the limit in two of four summaries, which were cut
+short. A summary that still reaches the limit, or the 180 s a request may
+take (a full 3072-token answer needs about 20 tokens/s), is shown as far
+as it got, and the status bar says so.
+
 ## Threat model
 
 The document is untrusted, so the model's answer is untrusted too: a hostile
@@ -122,7 +149,7 @@ sometimes succeeds. These are the rules the coming pull requests implement
   |-------|-------|
   | Markdown sent (the section on screen, or the whole document when it fits) | 32 KiB after cleaning, cut at a line break; the model is told it was cut |
   | the question | 1 KiB |
-  | `max_tokens` (reasoning and answer) | 2048 |
+  | `max_tokens` (reasoning and answer) | 3072 |
   | connect | 5 s |
   | from sending the request to the end of the headers (or of an error response) | 5 s |
   | between two reads of the body | 60 s (llama.cpp pings every 30 s) |

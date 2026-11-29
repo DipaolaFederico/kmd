@@ -9,6 +9,8 @@ see CONTRIBUTING.md ("Changelog") for how to add one.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-11-29
+
 ### Added
 
 - `kmd --set KEY=VALUE` and `kmd --unset KEY` change the config file without
@@ -292,7 +294,8 @@ see CONTRIBUTING.md ("Changelog") for how to add one.
 - `--follow`, `--toc`, `--html` (safe by default), shell completions and a
   man page.
 
-[Unreleased]: https://github.com/DipaolaFederico/kmd/compare/v0.17.1...HEAD
+[Unreleased]: https://github.com/DipaolaFederico/kmd/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/DipaolaFederico/kmd/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/DipaolaFederico/kmd/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/DipaolaFederico/kmd/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/DipaolaFederico/kmd/compare/v0.15.0...v0.16.0

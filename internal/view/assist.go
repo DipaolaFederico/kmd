@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/DipaolaFederico/kmd/internal/styled"
 )
@@ -66,6 +68,8 @@ type panel struct {
 	question string // "" for a summary
 	answer   Answer
 	done     bool
+	start    time.Time     // when it was asked
+	took     time.Duration // from start to the end of the stream, once done
 
 	lines []string // answer.Lines for cols
 	cols  int
@@ -120,11 +124,13 @@ func (m *model) ask(question string) {
 func (m *model) openPanel(run Stream, question string) {
 	m.closePanel()
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &panel{cancel: cancel, task: newTask(), question: question, cols: m.cols}
+	s := &panel{cancel: cancel, task: newTask(), question: question, cols: m.cols, start: time.Now()}
 	m.panel = s
 	m.scroll(0) // the page is shorter now
 	t, bg, cols := s.task, m.bg, m.cols
+	go animate(ctx, t, bg)
 	go func() {
+		defer cancel() // the stream is over: stops animate
 		err := run(ctx, func(a Answer) {
 			var lines []string
 			if a.Lines != nil {
@@ -144,10 +150,35 @@ func (m *model) openPanel(run Stream, question string) {
 	}()
 }
 
+// spinFrame paces the spinner and the seconds in the panel's title while
+// the answer streams: each frame redraws the screen, which takes well under
+// a millisecond with the page already rendered.
+const spinFrame = 100 * time.Millisecond
+
+var spinner = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+
+// animate asks the loop to redraw every spinFrame until ctx is done, so the
+// panel's title moves even while the model reasons without a word.
+func animate(ctx context.Context, t *task, bg chan<- func(*model)) {
+	tick := time.NewTicker(spinFrame)
+	defer tick.Stop()
+	for {
+		select {
+		case <-tick.C:
+			if !t.send(bg, func(*model) {}) {
+				return
+			}
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
 // endPanel records how the stream ended. An error goes to the status
 // bar; a panel left without an answer closes.
 func (m *model) endPanel(err error) {
 	m.panel.done = true
+	m.panel.took = time.Since(m.panel.start)
 	switch {
 	case errors.Is(err, context.Canceled):
 		return
@@ -217,15 +248,7 @@ func (m *model) drawPanel(b *strings.Builder) {
 	s, row := m.panel, m.viewH()
 	m.scrollPanel(0) // keep top in range: the panel or the answer changed size
 	lines := m.panelLines()
-	state := ""
-	switch {
-	case !s.done && lines == nil && s.answer.Thinking:
-		state = " · thinking…"
-	case !s.done && lines == nil:
-		state = " · waiting for the local AI…"
-	case !s.done:
-		state = " · writing…"
-	}
+	state := s.state(lines != nil, time.Since(s.start))
 	hint := " J K scroll · Esc close "
 	// a long question gives way, so the state stays in sight
 	room := m.cols - styled.Width(hint) - 2
@@ -242,10 +265,31 @@ func (m *model) drawPanel(b *strings.Builder) {
 	}
 }
 
+// state says how far the answer has come, given whether it has lines and
+// the time since it was asked: a spinner and the seconds while it streams,
+// how long it took once done.
+func (s *panel) state(written bool, since time.Duration) string {
+	if s.done {
+		return " · " + seconds(s.took)
+	}
+	what := "writing…"
+	switch {
+	case !written && s.answer.Thinking:
+		what = "thinking…"
+	case !written:
+		what = "waiting for the local AI…"
+	}
+	return " · " + spinner[int(since/spinFrame)%len(spinner)] + " " + what + " " + seconds(since)
+}
+
+func seconds(d time.Duration) string { return strconv.Itoa(int(d/time.Second)) + " s" }
+
 // title names what the panel shows: the summary or the question, and
 // what it is about once the assistant has said.
 func (s *panel) title() string {
 	switch {
+	case s.question == "" && s.answer.About == "":
+		return "Summary"
 	case s.question == "":
 		return "Summary of " + s.answer.About
 	case s.answer.About == "":

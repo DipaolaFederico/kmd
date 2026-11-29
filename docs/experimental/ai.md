@@ -51,7 +51,7 @@ feature is experimental):
 
 - `kmd --ai-setup` prints, for this OS and with the paths of the current
   configuration filled in, how to install llama.cpp (on Linux, which
-  release archive to take for an NVIDIA or another GPU), download the model,
+  release archive to take, with or without a GPU), download the model,
   create the key, and start `llama serve` with the model's options: a
   command line, plus a systemd user unit on Linux or a launchd agent on
   macOS (untested). It runs nothing; the only thing it looks up is where
@@ -101,8 +101,8 @@ answer and `ai = off` show in the status bar. The summary is made from the
 Markdown source the page was rendered from, so it is not available for a
 `--section`.
 
-On the machine of #44 (Intel Core i9-13900K, NVIDIA RTX 3060 12 GB),
-with `max_tokens` at 3072, the same six summaries of 1.1 to 22.4 KiB
+Measured for #49 on the machine of #44 (Intel Core i9-13900K, NVIDIA RTX
+3060 12 GB), with `max_tokens` at 3072, the same six summaries of 1.1 to 22.4 KiB
 documents all ended on their own with each build. A GPU build writes 4–5
 times faster; `llama serve` puts the whole model on the GPU by itself
 (2.6 GB of GPU memory) when the build supports it:

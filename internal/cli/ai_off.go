@@ -2,7 +2,11 @@
 
 package cli
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/DipaolaFederico/kmd/internal/view"
+)
 
 // aiSettings is empty: this kmd was built without the experimental AI,
 // which needs -tags kmdai (docs/experimental/ai.md).
@@ -26,6 +30,9 @@ type aiFlags struct{}
 func (*aiFlags) register(func(*bool, ...string)) {}
 
 func (aiFlags) asked() bool { return false }
+
+// attach leaves the viewer without an assistant: s does nothing.
+func (aiSettings) attach(*view.Options, Env, options, settings, *sources, string) {}
 
 // runAI never runs: asked is always false.
 func runAI(Env, aiFlags, config, aiSettings) int { return 0 }

@@ -13,8 +13,9 @@ talks to it. The plan is tracked in the GitHub issues labelled
 ## Status
 
 The build tag, the configuration keys, the CI job, the client in
-`internal/ai`, the prompts, the rendering of answers, `--ai-setup` and
-`--ai-check` exist. The viewer does not use the assistant yet (#49–#51).
+`internal/ai`, the prompts, the rendering of answers, `--ai-setup`,
+`--ai-check` and the summary in the viewer (`s`) exist. Questions (#50)
+and image descriptions (#51) do not yet.
 
 ## Building
 
@@ -82,6 +83,27 @@ The reference model is
 [LiquidAI/LFM3-VL-2B](https://huggingface.co/LiquidAI/LFM3-VL-2B) (GGUF
 `Q4_0`) served by llama.cpp's `llama serve`; measurements on a CPU are in
 issue #44.
+
+## In the viewer
+
+With `ai = on`, `s` opens a panel under the page and streams into it a
+summary of the document or, when the document is longer than the 32 KiB a
+request carries, of the section at the top of the screen (its heading with
+everything under it). The panel's title says which, and says "thinking…"
+while the model reasons before it writes. The page above keeps scrolling
+and its links keep working; `J` and `K` (or the wheel over the panel)
+scroll the summary; `Esc` or `s` cancels the request and closes the panel,
+as does opening another document. Errors, and `ai = off`, show in the
+status bar. The summary is made from the Markdown source, so it is not
+available for a `--section`.
+
+On the machine of #44 (Intel Core i9-13900K, CPU only, LFM3-VL-2B Q4_0),
+an 8.6 KB document was summarised in 35 s (first reasoning after 6 s, the
+answer started at 27 s) and a 23 KB one in 59 s (answer from 37 s);
+rendering the growing answer, which happens at most every 100 ms, took
+under 1 ms each time. The model's reasoning sometimes uses most of the
+2048 tokens of `max_tokens`, and the summary is then cut short, which the
+status bar says.
 
 ## Threat model
 

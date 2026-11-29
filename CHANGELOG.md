@@ -9,6 +9,12 @@ see CONTRIBUTING.md ("Changelog") for how to add one.
 
 ## [Unreleased]
 
+### Added
+
+- Experimental: a local AI assistant, which summarises the document in the
+  viewer (`s`), is available in builds made with `-tags kmdai`; see
+  docs/experimental/ai.md.
+
 ## [0.17.1] - 2026-11-25
 
 ### Security

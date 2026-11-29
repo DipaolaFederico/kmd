@@ -113,10 +113,14 @@ _kmd() {
             COMPREPLY=($(compgen -W "auto blocks kitty iterm2 sixel none" -- "$cur")); return ;;
         --completion)
             COMPREPLY=($(compgen -W "bash zsh fish" -- "$cur")); return ;;
+        --set)
+            COMPREPLY=($(compgen -W "@SET@" -- "$cur")); compopt -o nospace 2>/dev/null; return ;;
+        --unset)
+            COMPREPLY=($(compgen -W "@KEYS@" -- "$cur")); return ;;
         -w|--width|-s|--section|--base) return ;;
     esac
     if [[ "$cur" == -* ]]; then
-        COMPREPLY=($(compgen -W "-w --width -t --theme -c --color -i --images --hyperlinks --no-math --no-diagrams --commonmark --base -P --no-pager --view --slides --notes --toc -s --section --html --unsafe-html -f --follow --list-themes --theme-template --config --completion -v --version -h --help" -- "$cur"))
+        COMPREPLY=($(compgen -W "-w --width -t --theme -c --color -i --images --hyperlinks --no-math --no-diagrams --commonmark --base -P --no-pager --view --slides --notes --toc -s --section --html --unsafe-html -f --follow --list-themes --theme-template --config --set --unset --completion -v --version -h --help" -- "$cur"))
         return
     fi
     COMPREPLY=($(compgen -f -X '!*.@(md|markdown|mdown|mkd|txt|MD)' -- "$cur") $(compgen -d -- "$cur"))
@@ -149,6 +153,8 @@ _arguments -s \
   '--list-themes[list themes]' \
   '--theme-template[print editable theme]:theme:_kmd_themes' \
   '--config[show configuration]' \
+  '*--set[write a setting to the config file]:key=value:(@SET@)' \
+  '*--unset[remove a setting from the config file]:key:(@KEYS@)' \
   '--completion[print completion script]:shell:(bash zsh fish)' \
   '(-v --version)'{-v,--version}'[print version]' \
   '(-h --help)'{-h,--help}'[show help]' \
@@ -178,19 +184,24 @@ complete -c kmd -s f -l follow -d 'Re-render on change'
 complete -c kmd -l list-themes -d 'List themes'
 complete -c kmd -l theme-template -x -a "(kmd --list-themes --color=never 2>/dev/null)" -d 'Print editable theme'
 complete -c kmd -l config -d 'Show configuration'
+complete -c kmd -l set -x -a '@SET@' -d 'Write a setting to the config file'
+complete -c kmd -l unset -x -a '@KEYS@' -d 'Remove a setting from the config file'
 complete -c kmd -l completion -x -a 'bash zsh fish' -d 'Print completion script'
 complete -c kmd -s v -l version -d 'Print version'
 complete -c kmd -s h -l help -d 'Show help'
 `
 
 func completion(env Env, shell string) int {
+	// the keys of --unset, and of --set followed by "=", from configKeys
+	keys := strings.Join(configKeys, " ")
+	fill := strings.NewReplacer("@KEYS@", keys, "@SET@", strings.ReplaceAll(keys, " ", "= ")+"=")
 	switch shell {
 	case "bash":
-		_, _ = io.WriteString(env.Stdout, bashCompletion)
+		_, _ = fill.WriteString(env.Stdout, bashCompletion)
 	case "zsh":
-		_, _ = io.WriteString(env.Stdout, zshCompletion)
+		_, _ = fill.WriteString(env.Stdout, zshCompletion)
 	case "fish":
-		_, _ = io.WriteString(env.Stdout, fishCompletion)
+		_, _ = fill.WriteString(env.Stdout, fishCompletion)
 	default:
 		fmt.Fprintf(env.Stderr, "kmd: unknown shell %q (want bash, zsh or fish)\n", shell)
 		return 2

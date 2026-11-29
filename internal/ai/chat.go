@@ -23,7 +23,7 @@ type Message struct {
 type Request struct {
 	Model     string // "" lets the server use the model it has loaded
 	Messages  []Message
-	MaxTokens int // 0: the server's default
+	MaxTokens int // 0: the client's, Config.MaxTokens
 }
 
 // Delta is a piece of the streamed answer. Both fields are the model's raw
@@ -46,6 +46,9 @@ var errDone = errors.New("done")
 // It returns when the server says the answer is done, on any error, or when
 // on returns an error (which Chat then returns).
 func (c *Client) Chat(ctx context.Context, req Request, on func(Delta) error) error {
+	if req.MaxTokens == 0 {
+		req.MaxTokens = c.maxTokens
+	}
 	body, err := json.Marshal(struct {
 		Model     string    `json:"model,omitempty"`
 		Messages  []Message `json:"messages"`
@@ -81,7 +84,8 @@ func (c *Client) Chat(ctx context.Context, req Request, on func(Delta) error) er
 	}
 	switch {
 	case errors.Is(err, errDone) && truncated:
-		return ErrTruncated
+		// the viewer shows this: say which setting gives a longer answer
+		return fmt.Errorf("%w of %d tokens (ai-max-tokens)", ErrTruncated, req.MaxTokens)
 	case errors.Is(err, errDone):
 		return nil
 	case errors.Is(err, io.EOF):

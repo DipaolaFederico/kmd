@@ -40,7 +40,7 @@ func sentDocument(user string) string {
 
 func TestSummary(t *testing.T) {
 	req, truncated := Summary(injection)
-	if truncated || req.MaxTokens != answerTokens || req.Model != "" {
+	if truncated || req.MaxTokens != 0 || req.Model != "" {
 		t.Fatalf("Summary = %+v, %v", req, truncated)
 	}
 	user := userText(t, req)

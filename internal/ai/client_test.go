@@ -337,7 +337,7 @@ func TestChatTruncated(t *testing.T) {
 	}))
 	defer srv.Close()
 	answer, _, err := collect(context.Background(), newClient(t, srv.URL), Request{MaxTokens: 4})
-	if !errors.Is(err, ErrTruncated) || answer != "half an ans" {
+	if !errors.Is(err, ErrTruncated) || answer != "half an ans" || err.Error() != "the answer reached its length limit of 4 tokens (ai-max-tokens)" {
 		t.Errorf("Chat = %q, %v; want the partial answer and %v", answer, err, ErrTruncated)
 	}
 }
@@ -427,5 +427,37 @@ func TestPrintable(t *testing.T) {
 	}
 	if got := printable(strings.Repeat("a", 10), 4); got != "aaaa" {
 		t.Errorf("printable cap = %q", got)
+	}
+}
+
+// A larger max_tokens gives an exchange more time and bytes in proportion;
+// the default and smaller ones keep the limits of #44.
+func TestLimitsForTokens(t *testing.T) {
+	if l := defaultLimits.forTokens(256); l != defaultLimits {
+		t.Errorf("256 tokens: %+v", l)
+	}
+	l := defaultLimits.forTokens(2 * DefaultMaxTokens)
+	if l.total != 2*defaultLimits.total || l.maxBytes != 2*defaultLimits.maxBytes || l.idle != defaultLimits.idle {
+		t.Errorf("twice the tokens: %+v", l)
+	}
+}
+
+// A request without max_tokens of its own gets the client's.
+func TestChatSendsTheConfiguredMaxTokens(t *testing.T) {
+	var body struct {
+		MaxTokens int `json:"max_tokens"`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	c, err := New(Config{URL: srv.URL, MaxTokens: 5000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Chat(context.Background(), Request{}, func(Delta) error { return nil }); err != nil || body.MaxTokens != 5000 {
+		t.Errorf("max_tokens %d, err %v", body.MaxTokens, err)
 	}
 }

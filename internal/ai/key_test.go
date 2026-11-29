@@ -61,6 +61,20 @@ func TestNew(t *testing.T) {
 	if err != nil || c.key != "k" || c.ep.address != "127.0.0.1:9" || c.lim != defaultLimits {
 		t.Errorf("New = %+v, %v", c, err)
 	}
+	for n, want := range map[int]int{0: DefaultMaxTokens, 256: 256, 16384: 16384} {
+		c, err := New(Config{URL: "http://localhost:9", MaxTokens: n})
+		if err != nil || c.maxTokens != want || (Config{MaxTokens: n}).EffectiveMaxTokens() != want {
+			t.Errorf("MaxTokens %d: client %+v, %v; want %d", n, c, err, want)
+		}
+	}
+	for _, n := range []int{-1, 255, 16385} {
+		if _, err := New(Config{URL: "http://localhost:9", MaxTokens: n}); err == nil || !strings.Contains(err.Error(), "ai-max-tokens") {
+			t.Errorf("MaxTokens %d: err %v", n, err)
+		}
+		if got := (Config{MaxTokens: n}).EffectiveMaxTokens(); got != DefaultMaxTokens {
+			t.Errorf("EffectiveMaxTokens %d = %d", n, got)
+		}
+	}
 	if _, err := New(Config{URL: "http://example.com"}); err == nil {
 		t.Error("New accepted a non-loopback URL")
 	}

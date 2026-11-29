@@ -40,6 +40,7 @@ build, the effective values):
 | `ai`          | `off`                                         | `on` enables the assistant    |
 | `ai-url`      | `unix://$XDG_RUNTIME_DIR/kmd-llama.sock`, or `http://127.0.0.1:8091` without `XDG_RUNTIME_DIR` | the local server |
 | `ai-key-file` | `~/.config/kmd/ai-key` (honours `XDG_CONFIG_HOME`) | absolute path of the server's API key, if it needs one; a relative path is a config error |
+| `ai-max-tokens` | `3072` | the longest summary or answer, reasoning included, in tokens: 256 to 16384 |
 
 A build without the tag accepts these keys, so one config file serves both,
 and prints a one-line notice when `ai = on`.
@@ -140,7 +141,11 @@ under 1 ms each time. At 2048 `max_tokens`, the reasoning reached the
 limit in two of four summaries on the CPU, which were cut short. A summary
 that still reaches the limit, or the 180 s a request may take (a full
 3072-token answer needs about 20 tokens/s), is shown as far as it got, and
-the status bar says so.
+the status bar says so, naming `ai-max-tokens`: a question that makes the
+model reason at length may need more. Past 3072, the time and the bytes a
+request may take grow in proportion (8192 tokens: 480 s), so a longer
+answer is not cut short on a slow machine; on the CPU build, 16384 tokens
+take some 7 minutes.
 
 ## Threat model
 
@@ -181,12 +186,12 @@ sometimes succeeds. These are the rules the coming pull requests implement
   |-------|-------|
   | Markdown sent (the section on screen, or the whole document when it fits) | 32 KiB after cleaning, cut at a line break; the model is told it was cut |
   | the question | 1 KiB |
-  | `max_tokens` (reasoning and answer) | 3072 |
+  | `max_tokens` (reasoning and answer) | 3072; `ai-max-tokens` sets 256 to 16384 |
   | connect | 5 s |
   | from sending the request to the end of the headers (or of an error response) | 5 s |
   | between two reads of the body | 60 s (llama.cpp pings every 30 s) |
-  | whole exchange | 180 s |
-  | everything read from the server, framing included | 8 MiB, an error past it (never a silently cut answer) |
+  | whole exchange | 180 s, more in proportion past 3072 tokens |
+  | everything read from the server, framing included | 8 MiB (more in proportion past 3072 tokens), an error past it (never a silently cut answer) |
   | a header, chunk-size or event line, or one event's data | 64 KiB |
   | response headers, trailers | 100 lines |
 

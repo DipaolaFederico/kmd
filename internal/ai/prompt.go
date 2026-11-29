@@ -16,12 +16,6 @@ const (
 	// maxQuestion bounds the user's question, which a prompt in the
 	// viewer or a command-line argument keeps short anyway.
 	maxQuestion = 1 << 10
-	// answerTokens is max_tokens: reasoning plus answer reached 1,388
-	// tokens in #44, and reached 2048 in two of four summaries in the
-	// viewer (#49), which were cut short. At the slowest rate seen on the
-	// machine of #44 (~32 tokens/s end to end), 3072 take ~100 s, within
-	// limits.total; below ~20 tokens/s a full answer would not fit in it.
-	answerTokens = 3072
 )
 
 // systemPrompt is fixed: nothing from the document or the user reaches it.
@@ -79,8 +73,7 @@ func build(text, task string) (Request, bool) {
 	}
 	b.WriteString(task)
 	return Request{
-		Messages:  []Message{{Role: "system", Content: systemPrompt}, {Role: "user", Content: b.String()}},
-		MaxTokens: answerTokens,
+		Messages: []Message{{Role: "system", Content: systemPrompt}, {Role: "user", Content: b.String()}},
 	}, truncated
 }
 

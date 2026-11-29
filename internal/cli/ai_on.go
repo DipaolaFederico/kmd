@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 
 	"github.com/DipaolaFederico/kmd/internal/ai"
 )
@@ -26,7 +27,7 @@ func resolveAI(cfg config, env Env) aiSettings {
 	}
 	return aiSettings{
 		on:     cfg.AI != nil && *cfg.AI,
-		Config: ai.Config{URL: firstNonEmpty(cfg.AIURL, ai.DefaultURL(env.Getenv)), KeyFile: keyFile},
+		Config: ai.Config{URL: firstNonEmpty(cfg.AIURL, ai.DefaultURL(env.Getenv)), KeyFile: keyFile, MaxTokens: cfg.AIMaxTokens},
 	}
 }
 
@@ -35,6 +36,7 @@ func (a aiSettings) describe(eff map[string]string) {
 	eff["ai"] = onOff[a.on]
 	eff["ai-url"] = a.URL
 	eff["ai-key-file"] = firstNonEmpty(a.KeyFile, "(none)")
+	eff["ai-max-tokens"] = strconv.Itoa(a.EffectiveMaxTokens())
 }
 
 // aiFlags are the command-line flags of the experimental AI. They exist

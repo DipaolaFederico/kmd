@@ -169,7 +169,7 @@ func (m *model) drawSummary(b *strings.Builder) {
 		title += " · writing…"
 	}
 	hint := " J K scroll · Esc close "
-	title = clip(title, max(m.cols-styled.Width(hint)-1, 4))
+	title = clip(title, max(m.cols-styled.Width(hint)-2, 4)) + " "
 	moveTo(b, row, 0)
 	b.WriteString(m.opt.Bar + title + strings.Repeat("─", max(m.cols-styled.Width(title)-styled.Width(hint), 0)) + hint + reset)
 	for y := 1; y < rows; y++ {

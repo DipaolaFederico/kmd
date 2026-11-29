@@ -74,8 +74,8 @@ func (s recipe) write(w io.Writer) {
 
 // linuxInstall points at the release archives. The plain one runs on the
 // CPU only: with a GPU, the cuda or vulkan one wrote 4–5 times faster and
-// summarised 3–6 times sooner (#49), and llama serve puts the whole model
-// on the GPU by itself.
+// summarised 3–6 times sooner (docs/experimental/ai.md, "In the viewer"),
+// and llama serve puts the whole model on the GPU by itself.
 const linuxInstall = `   # the release archive for your platform from
    # https://github.com/ggml-org/llama.cpp/releases: with an NVIDIA GPU the
    # ubuntu-cuda one, plus its cudart-… archive unpacked in the same folder;

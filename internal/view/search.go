@@ -122,9 +122,9 @@ func lowerASCII(dst, src []byte) []byte {
 func scanDoc(d doc, data, hay, needle []byte, foldLines bool, limit int) []hit {
 	var hits []hit
 	var low []byte // the line lowered, for a non-ASCII query
-	heading, prev := "", []byte(nil)
+	var hs headingScanner
+	heading := ""
 	section, nth := -1, 0
-	fence := byte(0)
 	for ln, start := 1, 0; start < len(data) && len(hits) < limit; ln++ {
 		end := bytes.IndexByte(data[start:], '\n')
 		if end < 0 {
@@ -133,26 +133,8 @@ func scanDoc(d doc, data, hay, needle []byte, foldLines bool, limit int) []hit {
 			end += start
 		}
 		line := data[start:end]
-		t := bytes.TrimLeft(line, " ")
-		isHeading := false
-		switch {
-		case len(line)-len(t) > 3: // indented code: nothing to track
-		case fence != 0:
-			if bytes.HasPrefix(t, []byte{fence, fence, fence}) {
-				fence = 0
-			}
-		case bytes.HasPrefix(t, []byte("```")) || bytes.HasPrefix(t, []byte("~~~")):
-			fence = t[0]
-		case len(t) > 0 && t[0] == '#':
-			var h string
-			if h, isHeading = atxHeading(t); isHeading {
-				heading = h
-			}
-		case len(prev) > 0 && setextUnderline(t):
-			heading, isHeading = clipBytes(prev), true
-		}
-		if isHeading {
-			section, nth = section+1, 0
+		if h, ok := hs.next(line); ok {
+			heading, section, nth = clipBytes(h.text), section+1, 0
 		}
 		h := hay[start:end]
 		if foldLines {
@@ -164,20 +146,62 @@ func scanDoc(d doc, data, hay, needle []byte, foldLines bool, limit int) []hit {
 				section: section, nth: nth})
 			nth++
 		}
-		prev = bytes.TrimSpace(line)
-		if fence != 0 {
-			prev = nil
-		}
 		start = end + 1
 	}
 	return hits
 }
 
-// setextUnderline reports whether t (indented at most 3 spaces) underlines
-// the previous line as a heading: "===" (level 1) or "---" (level 2).
-func setextUnderline(t []byte) bool {
-	t = bytes.TrimSpace(t)
-	return allSame(t, '=', 1) || allSame(t, '-', 2)
+// headingScanner finds the headings of Markdown source line by line, as
+// the renderer sees them: ATX and setext headings outside fenced code, in
+// the order of Page.Headings.
+type headingScanner struct {
+	fence byte   // the fence of the code block the scan is in (0: none)
+	prev  []byte // the previous line, trimmed, if it can be a setext heading
+}
+
+// scanned is a heading found by headingScanner.
+type scanned struct {
+	text   []byte // raw, as in the source
+	level  int    // 1–6
+	setext bool   // underlined: the text is on the line before
+}
+
+// next reads the next line and reports whether it makes a heading: the
+// line itself (ATX) or the one before it, which it underlines (setext).
+func (s *headingScanner) next(line []byte) (h scanned, ok bool) {
+	t := bytes.TrimLeft(line, " ")
+	switch {
+	case len(line)-len(t) > 3: // indented code: nothing to track
+	case s.fence != 0:
+		if bytes.HasPrefix(t, []byte{s.fence, s.fence, s.fence}) {
+			s.fence = 0
+		}
+	case bytes.HasPrefix(t, []byte("```")) || bytes.HasPrefix(t, []byte("~~~")):
+		s.fence = t[0]
+	case len(t) > 0 && t[0] == '#':
+		h.text, h.level, ok = atxHeading(t)
+	case len(s.prev) > 0:
+		if h.level = setextLevel(t); h.level > 0 {
+			h.text, h.setext, ok = s.prev, true, true
+		}
+	}
+	s.prev = bytes.TrimSpace(line)
+	if s.fence != 0 {
+		s.prev = nil
+	}
+	return h, ok
+}
+
+// setextLevel is the level of the heading that t (indented at most 3
+// spaces) underlines: 1 for "===", 2 for "---", 0 when it is no underline.
+func setextLevel(t []byte) int {
+	switch t = bytes.TrimSpace(t); {
+	case allSame(t, '=', 1):
+		return 1
+	case allSame(t, '-', 2):
+		return 2
+	}
+	return 0
 }
 
 // allSame reports whether b is at least n bytes, all c (a setext underline).
@@ -204,20 +228,21 @@ func lowerLine(dst, line []byte) []byte {
 	return dst
 }
 
-// atxHeading returns the text of an ATX heading line ("## Title ##").
-func atxHeading(t []byte) (string, bool) {
+// atxHeading returns the text and level of an ATX heading line
+// ("## Title ##").
+func atxHeading(t []byte) (text []byte, level int, ok bool) {
 	n := 0
 	for n < len(t) && t[n] == '#' {
 		n++
 	}
 	if n > 6 || n < len(t) && t[n] != ' ' && t[n] != '\t' {
-		return "", false
+		return nil, 0, false
 	}
-	s := strings.TrimSpace(string(t[n:]))
-	if c := strings.TrimRight(s, "#"); c == "" || strings.HasSuffix(c, " ") {
-		s = strings.TrimSpace(c)
+	s := bytes.TrimSpace(t[n:])
+	if c := bytes.TrimRight(s, "#"); len(c) == 0 || bytes.HasSuffix(c, []byte(" ")) {
+		s = bytes.TrimSpace(c)
 	}
-	return clipBytes([]byte(s)), true
+	return s, n, true
 }
 
 // clipBytes sanitizes a line of a document, keeping at most maxHitText

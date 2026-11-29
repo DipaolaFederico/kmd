@@ -31,6 +31,10 @@ type Page struct {
 	// Steps holds, for a slide revealed bit by bit (<!-- pause -->), the
 	// number of Lines shown at each step but the last, which shows all.
 	Steps []int
+
+	// Source is the Markdown the page was rendered from, for the
+	// Assistant: "" without one, or when the source is not known.
+	Source string
 }
 
 // Deck is a presentation rendered for one terminal size.
@@ -94,6 +98,10 @@ type Options struct {
 	// Root is the folder the file picker (o, S) lists when the page on
 	// screen is a document ("" = none); a folder page lists itself.
 	Root string
+
+	// Assistant, when set, summarises the page on screen (s). It exists
+	// only in builds with the experimental AI (-tags kmdai).
+	Assistant Assistant
 }
 
 // entry is a history position.
@@ -142,6 +150,8 @@ type model struct {
 	pick    *picker           // file picker (o, S), kept while documents are read
 	picking bool              // the picker is on screen
 	bg      chan func(*model) // results of background work, applied by the loop
+
+	sum *summary // the summary panel (s), nil when closed
 
 	// watched file and its last seen state (Watch)
 	watched string
@@ -260,7 +270,9 @@ func (m *model) setPage(p *Page) {
 	m.top, m.outline, m.copied = 0, false, -1
 }
 
-func (m *model) viewH() int { return max(m.rows-1, 1) }
+// viewH is the number of rows the page has: the screen but the status bar
+// and the summary panel.
+func (m *model) viewH() int { return max(m.rows-1-m.panelRows(), 1) }
 
 func (m *model) maxTop() int { return max(len(m.page.Lines)-m.viewH(), 0) }
 
@@ -348,6 +360,7 @@ func (m *model) load(path string) error {
 	}
 	m.hist = append(m.hist, entry{path: m.path, top: m.top, sel: m.sel, pick: m.pickedRoot()})
 	m.path = path
+	m.closeSummary() // it was about the document left
 	m.setPage(p)
 	return nil
 }
@@ -371,6 +384,7 @@ func (m *model) goBack(i int) {
 			m.msg = errText(err)
 			return
 		}
+		m.closeSummary()
 		m.setPage(p)
 		m.path = e.path
 	}

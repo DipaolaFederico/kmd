@@ -86,6 +86,10 @@ func (m *model) handle(k key) {
 	case "H":
 		m.home()
 	case "esc":
+		if m.sum != nil {
+			m.closeSummary()
+			return
+		}
 		m.sel, m.query, m.matches = -1, "", nil
 	case "/":
 		m.prompt, m.input = true, nil
@@ -113,6 +117,14 @@ func (m *model) handle(k key) {
 		m.nextHeading(1)
 	case "[":
 		m.nextHeading(-1)
+	case "s":
+		if m.opt.Assistant != nil {
+			m.toggleSummary()
+		}
+	case "J":
+		m.scrollSummary(1)
+	case "K":
+		m.scrollSummary(-1)
 	case "mouse":
 		m.mouse(k)
 	}
@@ -142,6 +154,10 @@ func (m *model) handlePrompt(k key) {
 
 func (m *model) mouse(k key) {
 	switch {
+	case k.btn == 64 && m.sum != nil && k.y >= m.viewH(): // wheel up over the summary panel
+		m.scrollSummary(-3)
+	case k.btn == 65 && m.sum != nil && k.y >= m.viewH():
+		m.scrollSummary(3)
 	case k.btn == 64: // wheel up
 		m.scroll(-3)
 	case k.btn == 65:

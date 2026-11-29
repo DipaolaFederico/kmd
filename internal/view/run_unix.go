@@ -118,6 +118,7 @@ func Run(opt Options) error {
 	}
 	defer t.leave()
 	defer m.stopPicker()
+	defer m.closeSummary()
 
 	s := &session{m: m, t: t, sigs: make(chan os.Signal, 1), want: make(chan struct{}), input: make(chan []byte)}
 	signal.Notify(s.sigs, syscall.SIGWINCH, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT,
@@ -180,8 +181,10 @@ func (s *session) loop(tick <-chan time.Time) error {
 		var err error
 		select {
 		case fn := <-s.m.bg:
+			open := s.m.sum != nil
 			s.m.applyBackground(fn)
-			redraw = s.m.picking // results of the picker's work: only it shows them
+			// only the picker and the summary panel show background work
+			redraw = s.m.picking || open || s.m.sum != nil
 		case <-tick:
 			redraw = s.m.tick()
 		case <-s.settle:

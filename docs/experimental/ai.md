@@ -93,9 +93,12 @@ With `ai = on`, `s` opens a panel under the page and streams into it a
 summary of the document or, when the document is longer than the 32 KiB a
 request carries, of the section at the top of the screen (its heading with
 everything under it); above the first heading, the document's first
-32 KiB. The panel's title says which, and says "thinking…" while the model
-reasons before it writes. The page above keeps scrolling and its links keep
-working; `J` and `K` (or the wheel over the panel) scroll it;
+32 KiB. The panel's title says which and, while the answer streams, how
+far it has come ("waiting for the local AI…", "thinking…" while the model
+reasons before it writes, "writing…") beside a spinner and the seconds
+since it was asked; once done, how long it took. The page above keeps
+scrolling and its links keep working; `J` and `K` (or the wheel over the
+panel) scroll it;
 `Esc` or `s` cancels the request and closes the panel, as does opening
 another document, and `s` again asks anew (the server's prompt cache makes
 a second request about the same text start sooner).

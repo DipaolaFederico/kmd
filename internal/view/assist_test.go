@@ -67,6 +67,8 @@ func numberedLines(n int) func(int) []string {
 func assistHarness(t *testing.T) (*harness, *fakeAssistant) {
 	t.Helper()
 	h := newHarness(t, fixture(t))
+	asked := time.Now()
+	h.now = func() time.Time { return asked } // the panel's seconds stay at 0
 	f := newFakeAssistant()
 	h.opt.Assistant = f
 	return h, f
@@ -129,7 +131,7 @@ func TestSummaryPanelStreams(t *testing.T) {
 		strings.Contains(sec, "filler") {
 		t.Errorf("section: heading %q, source %q…", heading, sec[:min(len(sec), 30)])
 	}
-	if s := stripEscapes(h.screen()); !strings.Contains(s, "Summary of the document · thinking…") {
+	if s := stripEscapes(h.screen()); !strings.Contains(s, " Summary of the document · ") || !strings.Contains(s, " thinking… 0 s ─") {
 		t.Errorf("no thinking state:\n%s", s)
 	}
 	h.sendAnswer(t, f, Answer{About: "the document", Lines: numberedLines(20)})
@@ -177,6 +179,35 @@ func TestSummaryPanelStreams(t *testing.T) {
 	h.keys("s") // closes it
 	if h.panel != nil || h.viewH() != rows {
 		t.Error("s does not close the panel")
+	}
+}
+
+// While the answer streams, the title shows a spinner and the seconds
+// since it was asked, redrawn every frame even when nothing arrives; once
+// done, how long it took.
+func TestPanelShowsProgress(t *testing.T) {
+	h, f := assistHarness(t)
+	h.keys("s")
+	select { // a frame, with no answer yet
+	case fn := <-h.bg:
+		fn(h.model)
+	case <-time.After(testlimit.Scale() * 5 * time.Second):
+		t.Fatal("no frame while waiting for the answer")
+	}
+	if h.panel.frame != 1 {
+		t.Errorf("the frame turned the spinner to %d", h.panel.frame)
+	}
+	asked := h.panel.start
+	h.now = func() time.Time { return asked.Add(12*time.Second + 900*time.Millisecond) }
+	h.panel.frame = 13
+	if s := stripEscapes(h.screen()); !strings.Contains(s, " Summary · ⠸ waiting for the local AI… 12 s ─") {
+		t.Errorf("no progress after 12 s:\n%s", s)
+	}
+	h.sendAnswer(t, f, Answer{About: "the document", Lines: numberedLines(1)})
+	f.end <- nil
+	h.await(t, func() bool { return h.panel.done })
+	if s := stripEscapes(h.screen()); !strings.Contains(s, "Summary of the document · 12 s ─") {
+		t.Errorf("the finished panel does not say how long it took:\n%s", s)
 	}
 }
 
@@ -288,11 +319,11 @@ func TestAskPanelStreams(t *testing.T) {
 	if h.prompt != "" || h.panel == nil {
 		t.Fatalf("after Enter: prompt %q, panel %v", h.prompt, h.panel != nil)
 	}
-	if s := stripEscapes(h.screen()); !strings.Contains(s, " Qué es? · waiting for the local AI…") {
+	if s := stripEscapes(h.screen()); !strings.Contains(s, " Qué es? · ") || !strings.Contains(s, " waiting for the local AI… 0 s ─") {
 		t.Errorf("no waiting state:\n%s", s)
 	}
 	h.sendAnswer(t, f, Answer{About: "the document", Lines: numberedLines(3)})
-	if s := stripEscapes(h.screen()); !strings.Contains(s, " Qué es? · about the document · writing…") ||
+	if s := stripEscapes(h.screen()); !strings.Contains(s, " Qué es? · about the document · ") || !strings.Contains(s, " writing… 0 s ─") ||
 		!strings.Contains(s, "answer line 1") {
 		t.Errorf("the answer is not in the panel:\n%s", s)
 	}
@@ -336,7 +367,7 @@ func TestAskPrompt(t *testing.T) {
 	h.keys("a")
 	h.typeText(strings.Repeat("long question ", 20))
 	h.keys("enter")
-	if s := stripEscapes(h.screen()); !strings.Contains(s, "… · waiting for the local AI…") {
+	if s := stripEscapes(h.screen()); !strings.Contains(s, "… · ") || !strings.Contains(s, " waiting for the local AI… 0 s ─") {
 		t.Errorf("a long question hides the panel's state:\n%s", s)
 	}
 	h.keys("esc")

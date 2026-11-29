@@ -165,10 +165,11 @@ terminal, plain with `-c never` or into a pipe, at `--width`, its links
 resolved against the document's folder (or `--base`). The reasoning is
 not printed. A document that does not fit in a request (32 KiB) is cut
 short, as in the viewer, and a line on standard error says so; a folder
-stands for its README. The question is at most 1 KiB, and a longer one
-is refused rather than cut. They take one document (or standard input),
-and not with `--html`, `--toc`, `--section`, `--follow`, `--slides` or
-`--notes`.
+stands for its README (one without a README is refused). The question is
+at most 1 KiB, and a longer one is refused rather than cut. They take one
+document (or standard input), and not with `--html`, `--toc`,
+`--section`, `--follow`, `--slides`, `--notes` or `--view`. The answer is
+printed once complete; Ctrl-C (or `timeout`) gives up sooner.
 
 The exit status is 0 for a complete answer; 1 when the server cannot be
 reached or fails, writes nothing, or the answer reached `ai-max-tokens` or

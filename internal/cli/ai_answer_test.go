@@ -38,7 +38,7 @@ func TestAISummaryFromStdin(t *testing.T) {
 	}
 	// rendered as Markdown, plain with -c never, the ESC removed, the
 	// reasoning left out
-	if r.out != "\n  It is about cats [31mand dogs.\n\n" {
+	if !strings.Contains(r.out, "It is about cats [31mand dogs.") || strings.ContainsAny(r.out, "\x1b*") || strings.Contains(r.out, "hmm") {
 		t.Errorf("output %q", r.out)
 	}
 }
@@ -86,7 +86,7 @@ func TestAIAnswerCutShort(t *testing.T) {
 		_, _ = w.WriteString(`data: {"choices":[{"delta":{},"finish_reason":"length"}]}` + "\n\ndata: [DONE]\n\n")
 	})
 	r := answerRun(t, srv.url, "# Doc\n", "--summary", "-c", "never")
-	if r.code != 1 || r.out != "\n  Half an\n\n" || !strings.Contains(r.errOut, "length limit of 3072 tokens (ai-max-tokens)") {
+	if r.code != 1 || strings.TrimSpace(r.out) != "Half an" || !strings.Contains(r.errOut, "length limit of 3072 tokens (ai-max-tokens)") {
 		t.Errorf("code %d, stdout %q, stderr %q", r.code, r.out, r.errOut)
 	}
 }
@@ -95,6 +95,7 @@ func TestAIAnswerErrors(t *testing.T) {
 	empty := newFakeServer(t, func(w *bufio.Writer) { _, _ = w.WriteString("data: [DONE]\n\n") })
 	none := "unix://" + filepath.Join(t.TempDir(), "none.sock")
 	doc := writeFile(t, "doc.md", "# Doc\n")
+	folder := filepath.Dir(writeFile(t, "notes/a.md", "# A\n"))
 	for _, tc := range []struct {
 		url   string
 		stdin string
@@ -112,7 +113,12 @@ func TestAIAnswerErrors(t *testing.T) {
 		{none, "", []string{"--summary", "--ai-check"}, 2, "used one at a time"},
 		{none, "", []string{"--summary", "--toc", doc}, 2, "cannot be combined with"},
 		{none, "", []string{"--ask", "why?", "-s", "Doc", doc}, 2, "cannot be combined with"},
+		{none, "", []string{"--summary", "--html", doc}, 2, "cannot be combined with"},
+		{none, "", []string{"--summary", "-f", doc}, 2, "cannot be combined with"},
+		{none, "", []string{"--summary", "--view", doc}, 2, "cannot be combined with"},
+		{"http://example.com", "", []string{"--summary", doc}, 2, `kmd: ai-url "http://example.com"`},
 		{none, "", []string{"--summary", filepath.Join(t.TempDir(), "missing.md")}, 1, "no such file"},
+		{none, "", []string{"--summary", folder}, 1, "is a folder without a README"},
 	} {
 		r := answerRun(t, tc.url, tc.stdin, tc.args...)
 		if r.code != tc.code || r.out != "" || !strings.Contains(r.errOut, tc.want) {

@@ -15,15 +15,13 @@ import (
 
 // errAnswerModes: --summary and --ask print an answer about a whole
 // document, so the flags that choose another output make no sense with them.
-var errAnswerModes = errors.New("--summary and --ask print an answer: they cannot be combined with --html, --toc, --section, --follow, --slides or --notes")
+var errAnswerModes = errors.New("--summary and --ask print an answer: they cannot be combined with --html, --toc, --section, --follow, --slides, --notes or --view")
 
 // answer prints the summary of a document (--summary), or the answer to a
 // question about it (--ask), rendered as Markdown, for scripts: the
 // document is a file or standard input, sent whole when it fits in a
-// request and cut short otherwise, as in the viewer. The exit status is 0
-// for a complete answer, 1 when the server fails or the answer is cut
-// short (what arrived is printed), 2 for a mistake in the command line or
-// the configuration.
+// request and cut short otherwise, as in the viewer. It returns the exit
+// status that docs/experimental/ai.md ("From the command line") lists.
 func answer(env Env, o options, s settings) int {
 	name, err := answerInput(env, o)
 	if err != nil {
@@ -43,29 +41,35 @@ func answer(env Env, o options, s settings) int {
 	resolveDirs(files) // a folder with a README stands for it
 	name = files[0]
 	src, folder, err := newSources(name).read(name, env.Stdin)
+	if err == nil && folder {
+		// a list of the folder's files, which kmd wrote: not worth asking about
+		err = fmt.Errorf("%s is a folder without a README", name)
+	}
 	if err != nil {
 		printErr(env.Stderr, err)
 		return 1
 	}
-	req, truncated := ai.Summary(src)
+	var req ai.Request
+	var truncated bool
 	if o.ai.asking {
 		req, truncated = ai.Question(src, o.ai.ask)
+	} else {
+		req, truncated = ai.Summary(src)
 	}
 	if truncated {
 		fmt.Fprintf(env.Stderr, "kmd: %s is longer than a request carries: the answer is about its first %d KiB\n",
 			render.Clean(displayName(name)), ai.MaxInput>>10)
 	}
-	var text strings.Builder
+	// Ctrl-C ends kmd, and with it the connection: the server stops too
+	var text answerText
 	err = c.Chat(context.Background(), req, func(d ai.Delta) error {
-		if text.Len() < ai.MaxAnswer { // the rest would not be rendered
-			text.WriteString(d.Content)
-		}
+		text.add(d.Content)
 		return nil
 	})
 	if text.Len() > 0 {
 		opts := s.docOptions(name, docBase(name, folder)) // links resolve as the document's
-		if _, werr := io.WriteString(env.Stdout, ai.RenderAnswer(text.String(), opts).Text); werr != nil {
-			return 1
+		if _, werr := io.WriteString(env.Stdout, ai.RenderAnswer(text.String(), opts).Text); werr != nil && err == nil {
+			err = werr // a closed pipe: say so, unless the answer failed first
 		}
 	} else if err == nil {
 		err = errors.New("the local AI wrote no answer")
@@ -80,7 +84,7 @@ func answer(env Env, o options, s settings) int {
 // answerInput checks the command line of --summary and --ask and returns
 // the document they are about: one file or folder, or standard input.
 func answerInput(env Env, o options) (string, error) {
-	for _, f := range []string{"html", "unsafe-html", "toc", "s", "section", "f", "follow", "slides", "notes"} {
+	for _, f := range []string{"html", "unsafe-html", "toc", "s", "section", "f", "follow", "slides", "notes", "view"} {
 		if o.explicitFlag[f] {
 			return "", errAnswerModes
 		}

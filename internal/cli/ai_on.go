@@ -108,6 +108,7 @@ func runAI(env Env, o options, cfg config, s settings) int {
 	return 0
 }
 
+// countTrue is the number of v that are true: of the flags given.
 func countTrue(v ...bool) int {
 	n := 0
 	for _, b := range v {

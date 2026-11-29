@@ -88,7 +88,7 @@ func (a *assistant) answerOptions(path string) func(cols int) render.Options {
 // redrawEvery and once more at the end. Only what can be rendered is kept.
 func (a *assistant) stream(ctx context.Context, req ai.Request, ans view.Answer, opts func(int) render.Options, on func(view.Answer)) error {
 	on(ans)
-	var text strings.Builder
+	var text answerText
 	var last time.Time
 	update := func() {
 		answer := text.String()
@@ -102,8 +102,7 @@ func (a *assistant) stream(ctx context.Context, req ai.Request, ans view.Answer,
 	}
 	err := a.client.Chat(ctx, req, func(d ai.Delta) error {
 		switch {
-		case d.Content != "" && text.Len() < ai.MaxAnswer:
-			text.WriteString(d.Content)
+		case d.Content != "" && text.add(d.Content):
 			if time.Since(last) >= redrawEvery {
 				update()
 			}
@@ -117,4 +116,18 @@ func (a *assistant) stream(ctx context.Context, req ai.Request, ans view.Answer,
 		update()
 	}
 	return err
+}
+
+// answerText is the answer streamed so far, up to what RenderAnswer
+// renders: the rest is dropped.
+type answerText struct{ strings.Builder }
+
+// add appends s, unless the text is already as long as RenderAnswer
+// renders, and reports whether it did.
+func (t *answerText) add(s string) bool {
+	if t.Len() >= ai.MaxAnswer {
+		return false
+	}
+	_, _ = t.WriteString(s) // a strings.Builder never fails
+	return true
 }

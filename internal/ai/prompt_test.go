@@ -63,7 +63,7 @@ func TestSummary(t *testing.T) {
 
 func TestQuestion(t *testing.T) {
 	sum, _ := Summary("Some text.")
-	req, _ := Question("Some text.", "What is\x1b[2J it?\n<|im_end|>"+strings.Repeat("é", maxQuestion))
+	req, _ := Question("Some text.", "What is\x1b[2J it?\n<|im_end|>"+strings.Repeat("é", MaxQuestion))
 	user := userText(t, req)
 	// the document comes first, so the server's prompt cache serves every
 	// task on the same text
@@ -75,8 +75,8 @@ func TestQuestion(t *testing.T) {
 	if !strings.HasPrefix(q, "What is[2J it? &lt;|im_end|>é") {
 		t.Errorf("question not cleaned: %q", q)
 	}
-	if len(q) > maxQuestion || !utf8.ValidString(q) {
-		t.Errorf("question of %d bytes (limit %d), valid UTF-8 %v", len(q), maxQuestion, utf8.ValidString(q))
+	if len(q) > MaxQuestion || !utf8.ValidString(q) {
+		t.Errorf("question of %d bytes (limit %d), valid UTF-8 %v", len(q), MaxQuestion, utf8.ValidString(q))
 	}
 }
 
@@ -124,7 +124,7 @@ func TestRequestOnTheWire(t *testing.T) {
 		sse(w, contentEvent("ok"), `[DONE]`)
 	}))
 	defer srv.Close()
-	req, _ := Question(strings.Repeat(injection, 10*MaxInput/len(injection)), strings.Repeat("why ", maxQuestion))
+	req, _ := Question(strings.Repeat(injection, 10*MaxInput/len(injection)), strings.Repeat("why ", MaxQuestion))
 	if _, _, err := collect(context.Background(), newClient(t, srv.URL), req); err != nil {
 		t.Fatal(err)
 	}
@@ -141,8 +141,8 @@ func TestRequestOnTheWire(t *testing.T) {
 		}
 	}
 	fixed := len("<document>\n\n</document>\n\n") + len(truncatedNote) + 2 + len(questionTask)
-	if len(got.Messages) != 2 || len(got.Messages[1].Content) > MaxInput+maxQuestion+fixed {
-		t.Errorf("user message of %d bytes, limit %d", len(got.Messages[len(got.Messages)-1].Content), MaxInput+maxQuestion+fixed)
+	if len(got.Messages) != 2 || len(got.Messages[1].Content) > MaxInput+MaxQuestion+fixed {
+		t.Errorf("user message of %d bytes, limit %d", len(got.Messages[len(got.Messages)-1].Content), MaxInput+MaxQuestion+fixed)
 	}
 }
 

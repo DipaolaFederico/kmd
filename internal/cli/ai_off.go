@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"flag"
 	"fmt"
 
 	"github.com/DipaolaFederico/kmd/internal/view"
@@ -28,10 +29,11 @@ const configKeyWidth = 12
 // describe adds nothing to kmd --config: the AI does not exist in this build.
 func (aiSettings) describe(map[string]string) {}
 
-// aiFlags is empty: --ai-setup and --ai-check exist only with the AI.
+// aiFlags is empty: --ai-setup, --ai-check, --summary and --ask exist
+// only with the AI.
 type aiFlags struct{}
 
-func (*aiFlags) register(func(*bool, ...string)) {}
+func (*aiFlags) register(*flag.FlagSet) {}
 
 func (aiFlags) asked() bool { return false }
 
@@ -39,4 +41,4 @@ func (aiFlags) asked() bool { return false }
 func attachAI(*view.Options, options, settings, string) {}
 
 // runAI never runs: asked is always false.
-func runAI(Env, aiFlags, config, aiSettings) int { return 0 }
+func runAI(Env, options, config, settings) int { return 0 }

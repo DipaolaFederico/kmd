@@ -9,6 +9,12 @@ see CONTRIBUTING.md ("Changelog") for how to add one.
 
 ## [Unreleased]
 
+### Added
+
+- Experimental: in builds made with `-tags kmdai`, `kmd --summary FILE` and
+  `kmd --ask "QUESTION" FILE` print the local AI's summary of a document,
+  or its answer about it, without the viewer; see docs/experimental/ai.md.
+
 ## [0.18.0] - 2026-11-29
 
 ### Added

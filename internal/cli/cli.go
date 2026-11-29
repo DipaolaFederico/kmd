@@ -909,6 +909,16 @@ func pageOf(res output) *view.Page {
 	}
 }
 
+// pageOptions are the options that render the viewer's page at path: the
+// documents kmd started with (path "" or start, with its --section), or the
+// document a link or the picker opened.
+func pageOptions(o options, start, path string) options {
+	if path == "" || path == start {
+		return options{files: o.files, section: o.section}
+	}
+	return options{files: []string{path}}
+}
+
 // runViewer opens the viewer; first (rendered for a terminal firstCols
 // wide) is its first page, or nil to render it.
 func runViewer(env Env, o options, s settings, in *sources, watch bool, first *view.Page, firstCols int) error {
@@ -918,12 +928,7 @@ func runViewer(env Env, o options, s settings, in *sources, watch bool, first *v
 	}
 	load := func(path string, cols int) (*view.Page, error) {
 		s := viewerSettings(s, max(cols, 1))
-		lo := options{files: o.files}
-		if path == "" || path == start {
-			lo.section = o.section // the document kmd started with
-		} else {
-			lo.files = []string{path}
-		}
+		lo := pageOptions(o, start, path)
 		var errs strings.Builder
 		quiet := env
 		quiet.Stderr = &errs // errors go to the status bar, not the screen

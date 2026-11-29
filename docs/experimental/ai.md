@@ -50,7 +50,8 @@ two flags to help (they are not in `--help` or the completions while the
 feature is experimental):
 
 - `kmd --ai-setup` prints, for this OS and with the paths of the current
-  configuration filled in, how to install llama.cpp, download the model,
+  configuration filled in, how to install llama.cpp (on Linux, which
+  release archive to take for an NVIDIA or another GPU), download the model,
   create the key, and start `llama serve` with the model's options: a
   command line, plus a systemd user unit on Linux or a launchd agent on
   macOS (untested). It runs nothing; the only thing it looks up is where
@@ -100,15 +101,25 @@ answer and `ai = off` show in the status bar. The summary is made from the
 Markdown source the page was rendered from, so it is not available for a
 `--section`.
 
-On the machine of #44 (Intel Core i9-13900K, CPU only, LFM3-VL-2B Q4_0),
+On the machine of #44 (Intel Core i9-13900K, NVIDIA RTX 3060 12 GB),
 with `max_tokens` at 3072, six summaries of 1.1 to 22.4 KiB documents all
-ended on their own, after 628 to 1805 tokens, in 15 to 56 s; the answer
-started after 11 to 38 s of reasoning. Rendering the growing answer,
-which happens at most every 100 ms, took under 1 ms each time. At 2048,
-the reasoning reached the limit in two of four summaries, which were cut
-short. A summary that still reaches the limit, or the 180 s a request may
-take (a full 3072-token answer needs about 20 tokens/s), is shown as far
-as it got, and the status bar says so.
+ended on their own, after 628 to 1908 tokens. A GPU makes the difference;
+`llama serve` puts the whole model on it by itself (2.6 GB of memory) when
+the build supports it:
+
+| llama.cpp b12651 build | Generation | Reading the prompt | Summary done | Answer starts |
+|---|---|---|---|---|
+| `ubuntu-x64` (CPU only) | 35–45 tokens/s | ~420 tokens/s | 15–56 s | 11–38 s |
+| `ubuntu-vulkan-x64` | ~180 tokens/s | 4,000–6,900 tokens/s (350 on the first request) | 4–16 s | 3–14 s |
+| `ubuntu-cuda-13.5-x64` | ~200 tokens/s | ~8,000 tokens/s | 5–9 s | 4–6 s |
+
+Most of the wait is the model's reasoning before it writes the answer.
+Rendering the growing answer, which happens at most every 100 ms, took
+under 1 ms each time. At 2048 `max_tokens`, the reasoning reached the
+limit in two of four summaries on the CPU, which were cut short. A summary
+that still reaches the limit, or the 180 s a request may take (a full
+3072-token answer needs about 20 tokens/s), is shown as far as it got, and
+the status bar says so.
 
 ## Threat model
 

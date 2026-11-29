@@ -9,7 +9,7 @@ import (
 
 // A build without the AI accepts a config file written for one with it.
 func TestAIKeysWithoutAI(t *testing.T) {
-	keys := "ai-url = http://127.0.0.1:9000\nai-key-file = /k\n"
+	keys := "ai-url = http://127.0.0.1:9000\nai-key-file = /k\nai-max-tokens = 8192\n"
 	for _, tc := range []struct{ body, notice string }{
 		{"ai = on\n" + keys, "kmd: ai = on ignored: this kmd was built without the experimental AI\n"},
 		{"ai = off\n" + keys, ""},

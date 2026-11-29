@@ -8,6 +8,7 @@
 package ai
 
 import (
+	"fmt"
 	"net/url"
 	"path/filepath"
 )
@@ -18,6 +19,36 @@ type Config struct {
 	URL string
 	// KeyFile is the absolute path of the server's API key ("" = none).
 	KeyFile string
+	// MaxTokens is the max_tokens of a summary or an answer, reasoning
+	// included (0 = DefaultMaxTokens).
+	MaxTokens int
+}
+
+// DefaultMaxTokens is Config.MaxTokens when it is not set: reasoning plus
+// answer reached 1,388 tokens in #44, and reached 2048 in two of four
+// summaries in the viewer (#49), which were cut short. At the slowest rate
+// seen on the machine of #44 (~32 tokens/s end to end), 3072 take ~100 s,
+// within limits.total.
+const DefaultMaxTokens = 3072
+
+// The range of Config.MaxTokens. Below 256 the reasoning alone uses it up;
+// above 16384, with the 32 KiB of a request (~9.5K tokens), the context of
+// 32768 tokens that --ai-setup gives the server would not hold the answer.
+const (
+	maxTokensMin = 256
+	maxTokensMax = 16384
+)
+
+// maxTokens is c.MaxTokens with its default, or an error out of range.
+func (c Config) maxTokens() (int, error) {
+	switch n := c.MaxTokens; {
+	case n == 0:
+		return DefaultMaxTokens, nil
+	case n < maxTokensMin || n > maxTokensMax:
+		return 0, fmt.Errorf("ai-max-tokens %d is out of range (%d to %d)", n, maxTokensMin, maxTokensMax)
+	default:
+		return n, nil
+	}
 }
 
 // fallbackURL is used without a per-user runtime directory for a socket.

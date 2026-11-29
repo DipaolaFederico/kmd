@@ -10,9 +10,9 @@ import (
 )
 
 // MaxAnswer bounds the text RenderAnswer renders, and so what a caller
-// needs to keep of a streamed answer. A real answer is a few KB
-// (answerTokens); only a server ignoring max_tokens sends more, up to the
-// 8 MiB response cap, which takes a third of a second to render.
+// needs to keep of a streamed answer. A real answer is a few KB, some
+// 60 KB at the most tokens Config.MaxTokens allows; only a server ignoring
+// max_tokens sends more, up to the response cap.
 const MaxAnswer = 256 << 10
 
 // RenderAnswer renders the model's answer, or its reasoning, through kmd's

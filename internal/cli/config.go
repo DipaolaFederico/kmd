@@ -33,9 +33,10 @@ type config struct {
 	View       string
 	// Experimental AI (docs/experimental/ai.md): read by every build so one
 	// config file serves both, used only by builds made with -tags kmdai.
-	AI        *bool
-	AIURL     string
-	AIKeyFile string
+	AI          *bool
+	AIURL       string
+	AIKeyFile   string
+	AIMaxTokens int
 }
 
 // configPath returns $KMD_CONFIG, or the config file in configDir ("" for
@@ -191,6 +192,8 @@ func (c *config) set(k, v string) error {
 		c.AI, err = parseBool(v)
 	case "ai-url":
 		c.AIURL = v
+	case "ai-max-tokens":
+		c.AIMaxTokens = atoi()
 	case "ai-key-file":
 		c.AIKeyFile = v
 		if !filepath.IsAbs(v) {
@@ -220,7 +223,7 @@ func (c config) describe(eff map[string]string) string {
 	sort.Strings(keys)
 	var b strings.Builder
 	for _, k := range keys {
-		fmt.Fprintf(&b, "  %-12s %s\n", k, eff[k])
+		fmt.Fprintf(&b, "  %-*s %s\n", configKeyWidth, k, eff[k])
 	}
 	return b.String()
 }

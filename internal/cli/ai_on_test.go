@@ -15,12 +15,15 @@ func TestAIConfig(t *testing.T) {
 		want []string
 	}{
 		{"", map[string]string{"XDG_RUNTIME_DIR": "/run/u", "XDG_CONFIG_HOME": "/cfg"}, []string{
-			"ai           off\n", "ai-url       unix:///run/u/kmd-llama.sock\n", "ai-key-file  /cfg/kmd/ai-key\n",
+			setting("ai", "off") + "\n", setting("ai-url", "unix:///run/u/kmd-llama.sock") + "\n", setting("ai-key-file", "/cfg/kmd/ai-key") + "\n",
 		}},
-		{"", map[string]string{}, []string{"ai-url       http://127.0.0.1:8091\n", "ai-key-file  (none)\n"}},
-		{"ai = on\nai-url = http://127.0.0.1:9000\nai-key-file = /k\n", map[string]string{}, []string{
-			"ai           on\n", "ai-url       http://127.0.0.1:9000\n", "ai-key-file  /k\n",
+		{"", map[string]string{}, []string{setting("ai-url", "http://127.0.0.1:8091") + "\n", setting("ai-key-file", "(none)") + "\n", setting("ai-max-tokens", "3072") + "\n"}},
+		{"ai = on\nai-url = http://127.0.0.1:9000\nai-key-file = /k\nai-max-tokens = 8192\n", map[string]string{}, []string{
+			setting("ai-max-tokens", "8192") + "\n",
+			setting("ai", "on") + "\n", setting("ai-url", "http://127.0.0.1:9000") + "\n", setting("ai-key-file", "/k") + "\n",
 		}},
+		// out of range: shown as written, refused when the AI is used
+		{"ai-max-tokens = 99999\n", map[string]string{}, []string{setting("ai-max-tokens", "99999") + "\n"}},
 	} {
 		tc.env["KMD_CONFIG"] = writeConfig(t, tc.body)
 		r := run(t, func(e *Env) { e.Getenv = envMap(tc.env) }, "--config")

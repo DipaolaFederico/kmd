@@ -33,8 +33,8 @@ var defaultLimits = limits{
 	header:  5 * time.Second,
 	idle:    60 * time.Second,
 	total:   180 * time.Second,
-	// 3072 tokens of answer and reasoning at ~420 bytes of event each is
-	// ~1.3 MB; 8 MiB leaves room for chattier servers.
+	// DefaultMaxTokens of answer and reasoning at ~420 bytes of event each
+	// is ~1.3 MB; 8 MiB leaves room for chattier servers.
 	maxBytes: 8 << 20,
 	maxLine:  64 << 10,
 }
@@ -53,9 +53,10 @@ var (
 // its own rather than net/http: no TLS, proxies, redirects, cookies or
 // connection reuse, and every read bounded in size and time.
 type Client struct {
-	ep  endpoint
-	key string
-	lim limits
+	ep        endpoint
+	key       string
+	lim       limits
+	maxTokens int // Config.MaxTokens, with its default
 }
 
 // New checks the configuration and reads the key file. It does not connect.
@@ -68,7 +69,23 @@ func New(cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{ep: ep, key: key, lim: defaultLimits}, nil
+	tokens, err := cfg.maxTokens()
+	if err != nil {
+		return nil, err
+	}
+	return &Client{ep: ep, key: key, lim: defaultLimits.forTokens(tokens), maxTokens: tokens}, nil
+}
+
+// forTokens returns l scaled for answers of up to n tokens: past
+// DefaultMaxTokens, the time and the bytes an exchange may take grow in
+// proportion, so that a longer answer is not cut short on a machine that
+// writes ~20 tokens/s.
+func (l limits) forTokens(n int) limits {
+	if n > DefaultMaxTokens {
+		l.total = l.total * time.Duration(n) / DefaultMaxTokens
+		l.maxBytes = l.maxBytes * int64(n) / DefaultMaxTokens
+	}
+	return l
 }
 
 // response is the body of a 200 response; Close it when done.

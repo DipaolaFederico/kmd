@@ -519,11 +519,11 @@ func TestSearch(t *testing.T) {
 		t.Errorf("n without matches: %q", h.msg)
 	}
 	h.keys("/", "a", "ctrl-u", "b", "esc")
-	if h.prompt || h.query != "zzq" {
+	if h.prompt != "" || h.query != "zzq" {
 		t.Error("esc in prompt")
 	}
 	h.keys("/", "backspace")
-	if h.prompt {
+	if h.prompt != "" {
 		t.Error("backspace on empty prompt")
 	}
 	h.keys("/", "enter")

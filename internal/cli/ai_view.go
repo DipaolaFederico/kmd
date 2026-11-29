@@ -33,7 +33,8 @@ func attachAI(opt *view.Options, o options, s settings, start string) {
 	opt.Assistant = a
 }
 
-// assistant summarises the viewer's pages with the local AI server.
+// assistant summarises the viewer's pages, and answers questions about
+// them, with the local AI server.
 type assistant struct {
 	client   *ai.Client
 	err      error // why there is no client: the AI is off, or misconfigured
@@ -41,10 +42,12 @@ type assistant struct {
 	files    func(path string) []string // the documents of the page at path
 }
 
-// Summary summarises the whole document when it fits in a request, else
-// the section on screen (or the document cut short, above the first
-// heading).
-func (a *assistant) Summary(q view.Query) (view.Stream, error) {
+// Ask summarises, or answers q.Question about, the whole document when it
+// fits in a request, else the section on screen (or the document cut
+// short, above the first heading). Questions about the same text share the
+// request's prefix with each other and with its summary, so the server's
+// prompt cache spares a follow-up reading the text again.
+func (a *assistant) Ask(q view.Query) (view.Stream, error) {
 	if a.err != nil {
 		return nil, a.err
 	}
@@ -57,6 +60,9 @@ func (a *assistant) Summary(q view.Query) (view.Stream, error) {
 			}
 		}
 		req, truncated := ai.Summary(text)
+		if q.Question != "" {
+			req, truncated = ai.Question(text, q.Question)
+		}
 		if truncated {
 			about += " (its first " + strconv.Itoa(ai.MaxInput>>10) + " KiB)"
 		}

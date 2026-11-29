@@ -9,18 +9,24 @@ import (
 	"github.com/DipaolaFederico/kmd/internal/styled"
 )
 
-// The summary panel (s) shows, under the page, what the experimental local
-// AI writes about the document on screen while it streams in; the page
+// The assistant's panel shows, under the page, what the experimental local
+// AI writes about the document on screen while it streams in: a summary
+// (s) or the answer to a question typed in the status bar (a). The page
 // above keeps scrolling and its links keep working. Options.Assistant is
-// nil in the default build, where s does nothing (docs/experimental/ai.md).
+// nil in the default build, where s and a do nothing
+// (docs/experimental/ai.md).
+
+// maxQuestion caps the question typed after a, in characters: 256 take at
+// most the 1 KiB the assistant sends of a question.
+const maxQuestion = 256
 
 // Assistant is the viewer's way into the experimental local AI.
 type Assistant interface {
-	// Summary prepares a summary of q. It returns at once, on the
-	// viewer's loop: an error when there can be none (the AI is off, its
-	// configuration is wrong), else the stream, which the viewer runs in
-	// the background.
-	Summary(q Query) (Stream, error)
+	// Ask prepares the answer to q: a summary, or the answer to
+	// q.Question. It returns at once, on the viewer's loop: an error when
+	// there can be none (the AI is off, its configuration is wrong), else
+	// the stream, which the viewer runs in the background.
+	Ask(q Query) (Stream, error)
 }
 
 // Stream writes the answer, calling on each time it has grown, until it is
@@ -33,15 +39,17 @@ type Query struct {
 	Path     string // the page's file ("" = the documents kmd started with)
 	Document string // Page.Source
 	// Section returns the source of the section at the top of the screen
-	// and its heading ("" before the first heading): what to summarise
-	// when Document is too long. It scans the whole document, so the
-	// stream calls it, off the viewer's loop.
+	// and its heading ("" before the first heading): what to send when
+	// Document is too long. It scans the whole document, so the stream
+	// calls it, off the viewer's loop.
 	Section func() (src, heading string)
+	// Question is what the user asked; "" asks for a summary.
+	Question string
 }
 
 // Answer is what the assistant has written so far.
 type Answer struct {
-	About    string // what is summarised: the panel's title is "Summary of " + About
+	About    string // what the answer is about: "the document", a section
 	Thinking bool   // the model is reasoning and has not started its answer
 	// Lines renders the answer for a panel cols wide, safe to print; nil
 	// until there is one. The viewer calls it in the stream's goroutine,
@@ -49,26 +57,44 @@ type Answer struct {
 	Lines func(cols int) []string
 }
 
-// summary is the panel's state.
-type summary struct {
+// panel is the state of the assistant's panel.
+type panel struct {
 	// cancel stops the stream, task the results it still sends: one
 	// already on its way must not reach a panel opened since
-	cancel context.CancelFunc
-	task   *task
-	answer Answer
-	done   bool
+	cancel   context.CancelFunc
+	task     *task
+	question string // "" for a summary
+	answer   Answer
+	done     bool
 
 	lines []string // answer.Lines for cols
 	cols  int
 	top   int // first line shown
 }
 
-// toggleSummary opens the summary panel, or closes it.
+// toggleSummary opens a summary in the panel or, when it shows one
+// already, closes it.
 func (m *model) toggleSummary() {
-	if m.sum != nil {
-		m.closeSummary()
+	if m.panel != nil && m.panel.question == "" {
+		m.closePanel()
 		return
 	}
+	m.ask("")
+}
+
+// openAsk opens the prompt for a question about the page (a).
+func (m *model) openAsk() {
+	if m.page.Source == "" {
+		m.msg = "no Markdown source to ask about here"
+		return
+	}
+	m.prompt, m.input = askPrompt, nil
+}
+
+// ask asks the assistant about the page on screen, for a summary when
+// question is "", and shows the answer in the panel in place of what it
+// held.
+func (m *model) ask(question string) {
 	if m.page.Source == "" {
 		m.msg = "no Markdown source to summarise here"
 		return
@@ -77,7 +103,7 @@ func (m *model) toggleSummary() {
 	if top >= 0 {
 		heading = m.page.Headings[top].Text // read now: the page may change while the stream runs
 	}
-	run, err := m.opt.Assistant.Summary(Query{Path: m.path, Document: src, Section: func() (string, string) {
+	run, err := m.opt.Assistant.Ask(Query{Path: m.path, Document: src, Question: question, Section: func() (string, string) {
 		if top < 0 {
 			return "", ""
 		}
@@ -87,15 +113,16 @@ func (m *model) toggleSummary() {
 		m.msg = errText(err)
 		return
 	}
-	m.openSummary(run)
+	m.closePanel()
+	m.openPanel(run, question)
 }
 
-// openSummary shows the panel and runs the stream in the background, where
+// openPanel shows the panel and runs the stream in the background, where
 // the answer is also rendered, for the width the terminal has now.
-func (m *model) openSummary(run Stream) {
+func (m *model) openPanel(run Stream, question string) {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &summary{cancel: cancel, task: newTask(), cols: m.cols}
-	m.sum = s
+	s := &panel{cancel: cancel, task: newTask(), question: question, cols: m.cols}
+	m.panel = s
 	m.scroll(0) // the page is shorter now
 	t, bg, cols := s.task, m.bg, m.cols
 	go func() {
@@ -105,65 +132,65 @@ func (m *model) openSummary(run Stream) {
 				lines = a.Lines(cols)
 			}
 			t.send(bg, func(m *model) {
-				if m.sum == s {
+				if m.panel == s {
 					s.answer, s.lines, s.cols = a, lines, cols
 				}
 			})
 		})
 		t.send(bg, func(m *model) {
-			if m.sum == s {
-				m.endSummary(err)
+			if m.panel == s {
+				m.endPanel(err)
 			}
 		})
 	}()
 }
 
-// endSummary records how the stream ended. An error goes to the status
+// endPanel records how the stream ended. An error goes to the status
 // bar; a panel left without an answer closes.
-func (m *model) endSummary(err error) {
-	m.sum.done = true
+func (m *model) endPanel(err error) {
+	m.panel.done = true
 	switch {
 	case errors.Is(err, context.Canceled):
 		return
 	case err != nil:
 		m.msg = errText(err)
-	case m.sum.answer.Lines == nil:
+	case m.panel.answer.Lines == nil:
 		m.msg = "the local AI wrote no answer"
 	}
-	if m.sum.answer.Lines == nil {
-		m.closeSummary()
+	if m.panel.answer.Lines == nil {
+		m.closePanel()
 	}
 }
 
-// closeSummary closes the panel and cancels its stream.
-func (m *model) closeSummary() {
-	if m.sum != nil {
-		m.sum.cancel()
-		m.sum.task.cancel()
-		m.sum = nil
+// closePanel closes the panel and cancels its stream.
+func (m *model) closePanel() {
+	if m.panel != nil {
+		m.panel.cancel()
+		m.panel.task.cancel()
+		m.panel = nil
 	}
 }
 
-// panelRows is the height of the summary panel, its title included: 0 when
+// panelRows is the height of the panel, its title included: 0 when
 // it is closed or covered by the picker. Two fifths of the screen, so the
 // page keeps the larger part, but a title and three lines when the screen
 // allows, and never the status bar or the page's last row.
 func (m *model) panelRows() int {
-	if m.sum == nil || m.picking {
+	if m.panel == nil || m.picking {
 		return 0
 	}
 	return min(max(m.rows*2/5, 4), m.rows-2)
 }
 
-// overPanel reports whether screen row y is in the summary panel.
+// overPanel reports whether screen row y is in the panel.
 func (m *model) overPanel(y int) bool {
-	return m.sum != nil && y >= m.viewH() && y < m.rows-1
+	return m.panel != nil && y >= m.viewH() && y < m.rows-1
 }
 
-// summaryLines are the answer's lines for the terminal's width: rendered
+// panelLines are the answer's lines for the terminal's width: rendered
 // again here only after a resize.
-func (m *model) summaryLines() []string {
-	s := m.sum
+func (m *model) panelLines() []string {
+	s := m.panel
 	if s.cols != m.cols {
 		s.lines, s.cols = nil, m.cols
 		if s.answer.Lines != nil {
@@ -173,25 +200,25 @@ func (m *model) summaryLines() []string {
 	return s.lines
 }
 
-// scrollSummary scrolls the panel, if open, by d lines.
-func (m *model) scrollSummary(d int) {
-	if m.sum == nil {
+// scrollPanel scrolls the panel, if open, by d lines.
+func (m *model) scrollPanel(d int) {
+	if m.panel == nil {
 		return
 	}
 	rows := m.panelRows() - 1
-	m.sum.top = min(max(m.sum.top+d, 0), max(len(m.summaryLines())-rows, 0))
+	m.panel.top = min(max(m.panel.top+d, 0), max(len(m.panelLines())-rows, 0))
 }
 
-// drawSummary paints the panel between the page and the status bar.
-func (m *model) drawSummary(b *strings.Builder) {
+// drawPanel paints the panel between the page and the status bar.
+func (m *model) drawPanel(b *strings.Builder) {
 	rows := m.panelRows()
 	if rows == 0 {
 		return
 	}
-	s, row := m.sum, m.viewH()
-	m.scrollSummary(0) // keep top in range: the panel or the answer changed size
-	lines := m.summaryLines()
-	title := " Summary of " + s.answer.About
+	s, row := m.panel, m.viewH()
+	m.scrollPanel(0) // keep top in range: the panel or the answer changed size
+	lines := m.panelLines()
+	title := " " + s.title()
 	switch {
 	case !s.done && lines == nil && s.answer.Thinking:
 		title += " · thinking…"
@@ -210,6 +237,19 @@ func (m *model) drawSummary(b *strings.Builder) {
 			b.WriteString(lines[i])
 		}
 		b.WriteString(reset + "\x1b[K")
+	}
+}
+
+// title names what the panel shows: the summary or the question, and
+// what it is about once the assistant has said.
+func (s *panel) title() string {
+	switch {
+	case s.question == "":
+		return "Summary of " + s.answer.About
+	case s.answer.About == "":
+		return s.question
+	default:
+		return s.question + " · about " + s.answer.About
 	}
 }
 

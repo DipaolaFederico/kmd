@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,10 +17,11 @@ import (
 // with the error sent on end; it records the queries it got.
 type fakeAssistant struct {
 	queries []Query
-	err     error // returned by Summary
+	err     error // returned by Ask
 	parts   chan Answer
 	end     chan error
 	ctxDone chan struct{} // receives once per stream that saw its context cancelled
+	mu      sync.Mutex    // guards section: a cancelled stream may still run beside the next
 	section [2]string     // what Query.Section returned, read by the stream
 }
 
@@ -27,13 +29,16 @@ func newFakeAssistant() *fakeAssistant {
 	return &fakeAssistant{parts: make(chan Answer), end: make(chan error), ctxDone: make(chan struct{}, 8)}
 }
 
-func (f *fakeAssistant) Summary(q Query) (Stream, error) {
+func (f *fakeAssistant) Ask(q Query) (Stream, error) {
 	f.queries = append(f.queries, q)
 	if f.err != nil {
 		return nil, f.err
 	}
 	return func(ctx context.Context, on func(Answer)) error {
-		f.section[0], f.section[1] = q.Section()
+		src, heading := q.Section()
+		f.mu.Lock()
+		f.section = [2]string{src, heading}
+		f.mu.Unlock()
 		for {
 			select {
 			case a := <-f.parts:
@@ -85,7 +90,7 @@ func (h *harness) await(t *testing.T, cond func() bool) {
 func (h *harness) sendAnswer(t *testing.T, f *fakeAssistant, a Answer) {
 	t.Helper()
 	f.parts <- a
-	h.await(t, func() bool { return h.sum.answer.About == a.About && h.sum.answer.Thinking == a.Thinking })
+	h.await(t, func() bool { return h.panel.answer.About == a.About && h.panel.answer.Thinking == a.Thinking })
 }
 
 // cancelled waits until a stream of f saw its context cancelled.
@@ -117,7 +122,10 @@ func TestSummaryPanelStreams(t *testing.T) {
 		t.Errorf("no waiting state:\n%s", s)
 	}
 	h.sendAnswer(t, f, Answer{About: "the document", Thinking: true})
-	if sec, heading := f.section[0], f.section[1]; heading != "Mapa" || !strings.HasPrefix(sec, "## Mapa\n") ||
+	f.mu.Lock()
+	sec, heading := f.section[0], f.section[1]
+	f.mu.Unlock()
+	if heading != "Mapa" || !strings.HasPrefix(sec, "## Mapa\n") ||
 		strings.Contains(sec, "filler") {
 		t.Errorf("section: heading %q, source %q…", heading, sec[:min(len(sec), 30)])
 	}
@@ -146,28 +154,28 @@ func TestSummaryPanelStreams(t *testing.T) {
 	h.handle(key{name: "mouse", btn: 65, y: h.viewH() + 1})
 	h.handle(key{name: "mouse", btn: 64, y: h.rows - 1}) // the wheel on the status bar scrolls the page
 	top -= 3
-	if h.sum.top != 4 || h.top != top {
-		t.Errorf("panel top %d, page top %d (was %d)", h.sum.top, h.top, top)
+	if h.panel.top != 4 || h.top != top {
+		t.Errorf("panel top %d, page top %d (was %d)", h.panel.top, h.top, top)
 	}
 	h.handle(key{name: "mouse", btn: 64, y: h.viewH() + 1})
 	h.keys("K", "K", "K", "K")
-	if h.sum.top != 0 {
-		t.Errorf("panel top %d after scrolling back", h.sum.top)
+	if h.panel.top != 0 {
+		t.Errorf("panel top %d after scrolling back", h.panel.top)
 	}
 	h.keys("G", "J")
 	h.cols = 60 // a resize renders the answer again for the new width
 	h.screen()
-	if h.sum.cols != 60 || h.sum.top == 0 {
-		t.Errorf("after a resize: cols %d, top %d", h.sum.cols, h.sum.top)
+	if h.panel.cols != 60 || h.panel.top == 0 {
+		t.Errorf("after a resize: cols %d, top %d", h.panel.cols, h.panel.top)
 	}
 
 	f.end <- nil
-	h.await(t, func() bool { return h.sum.done })
+	h.await(t, func() bool { return h.panel.done })
 	if s := stripEscapes(h.screen()); strings.Contains(s, "writing…") || !strings.Contains(s, "Summary of the document") {
 		t.Errorf("finished panel:\n%s", s)
 	}
 	h.keys("s") // closes it
-	if h.sum != nil || h.viewH() != rows {
+	if h.panel != nil || h.viewH() != rows {
 		t.Error("s does not close the panel")
 	}
 }
@@ -178,8 +186,8 @@ func TestSummaryCancelLeavesNothingRunning(t *testing.T) {
 	h.keys("s")
 	h.sendAnswer(t, f, Answer{About: "the document", Lines: numberedLines(2)})
 	h.keys("tab", "esc") // Esc closes the panel first, and keeps the selection
-	if h.sum != nil || h.sel < 0 {
-		t.Fatalf("after Esc: panel %v, selection %d", h.sum != nil, h.sel)
+	if h.panel != nil || h.sel < 0 {
+		t.Fatalf("after Esc: panel %v, selection %d", h.panel != nil, h.sel)
 	}
 	cancelled(t, f)
 	// the process-wide count: no test of this package runs in parallel
@@ -194,7 +202,7 @@ func TestSummaryCancelLeavesNothingRunning(t *testing.T) {
 	for len(h.bg) > 0 {
 		(<-h.bg)(h.model)
 	}
-	if h.sum != nil || h.msg != "" {
+	if h.panel != nil || h.msg != "" {
 		t.Errorf("a cancelled stream reopened the panel or set %q", h.msg)
 	}
 }
@@ -204,12 +212,12 @@ func TestSummaryClosesWithTheDocument(t *testing.T) {
 	h.keys("s")
 	h.selectLink(t, "one.md")
 	h.keys("enter")
-	if h.sum != nil {
+	if h.panel != nil {
 		t.Error("the panel stays open on another document")
 	}
 	cancelled(t, f)
 	h.keys("s", "backspace")
-	if h.sum != nil {
+	if h.panel != nil {
 		t.Error("the panel stays open going back")
 	}
 	cancelled(t, f)
@@ -219,15 +227,15 @@ func TestSummaryErrors(t *testing.T) {
 	h, f := summaryHarness(t)
 	f.err = errors.New("the local AI is off")
 	h.keys("s")
-	if h.sum != nil || h.msg != "the local AI is off" {
-		t.Errorf("Summary error: panel %v, msg %q", h.sum != nil, h.msg)
+	if h.panel != nil || h.msg != "the local AI is off" {
+		t.Errorf("Ask error: panel %v, msg %q", h.panel != nil, h.msg)
 	}
 
 	// a stream that fails before writing closes the panel
 	f.err = nil
 	h.keys("s")
 	f.end <- errors.New("cannot reach the local AI server")
-	h.await(t, func() bool { return h.sum == nil })
+	h.await(t, func() bool { return h.panel == nil })
 	if h.msg != "cannot reach the local AI server" {
 		t.Errorf("msg %q", h.msg)
 	}
@@ -236,7 +244,7 @@ func TestSummaryErrors(t *testing.T) {
 	h.keys("s")
 	h.sendAnswer(t, f, Answer{About: "the document", Lines: numberedLines(1)})
 	f.end <- errors.New("the answer reached its length limit")
-	h.await(t, func() bool { return h.sum.done })
+	h.await(t, func() bool { return h.panel.done })
 	if h.msg != "the answer reached its length limit" || !strings.Contains(stripEscapes(h.screen()), "answer line 1") {
 		t.Errorf("msg %q, screen:\n%s", h.msg, stripEscapes(h.screen()))
 	}
@@ -244,15 +252,15 @@ func TestSummaryErrors(t *testing.T) {
 	// a stream that ends without an answer says so
 	h.keys("s", "s") // close the finished panel, open another
 	f.end <- nil
-	h.await(t, func() bool { return h.sum == nil })
+	h.await(t, func() bool { return h.panel == nil })
 	if h.msg != "the local AI wrote no answer" {
 		t.Errorf("empty answer: msg %q", h.msg)
 	}
 
 	h.page.Source = ""
 	h.keys("s")
-	if h.sum != nil || !strings.Contains(h.msg, "no Markdown source") {
-		t.Errorf("without source: panel %v, msg %q", h.sum != nil, h.msg)
+	if h.panel != nil || !strings.Contains(h.msg, "no Markdown source") {
+		t.Errorf("without source: panel %v, msg %q", h.panel != nil, h.msg)
 	}
 }
 
@@ -261,8 +269,99 @@ func TestSummaryNeedsAnAssistant(t *testing.T) {
 	top := h.top
 	h.keys("s", "J", "K")
 	h.handle(key{name: "mouse", btn: 65, y: h.rows - 1}) // the wheel on the status bar still scrolls
-	if h.sum != nil || h.msg != "" || h.top != top+3 {
-		t.Errorf("without an assistant: panel %v, msg %q, top %d", h.sum != nil, h.msg, h.top)
+	if h.panel != nil || h.msg != "" || h.top != top+3 {
+		t.Errorf("without an assistant: panel %v, msg %q, top %d", h.panel != nil, h.msg, h.top)
+	}
+}
+
+// typeText types s into the viewer, one key per character.
+func (h *harness) typeText(s string) {
+	for _, r := range s {
+		h.handle(key{name: "char", r: r})
+	}
+}
+
+func TestAskPanelStreams(t *testing.T) {
+	h, f := summaryHarness(t)
+	h.keys("a")
+	h.typeText("Qué es?")
+	if s := stripEscapes(h.screen()); !strings.Contains(s, "Ask: Qué es?") {
+		t.Errorf("the prompt is not in the status bar:\n%s", s)
+	}
+	h.keys("enter")
+	if len(f.queries) != 1 || f.queries[0].Question != "Qué es?" || f.queries[0].Document != h.page.Source {
+		t.Fatalf("queries: %+v", f.queries)
+	}
+	if h.prompt != "" || h.panel == nil {
+		t.Fatalf("after Enter: prompt %q, panel %v", h.prompt, h.panel != nil)
+	}
+	if s := stripEscapes(h.screen()); !strings.Contains(s, " Qué es? · waiting for the local AI…") {
+		t.Errorf("no waiting state:\n%s", s)
+	}
+	h.sendAnswer(t, f, Answer{About: "the document", Lines: numberedLines(3)})
+	if s := stripEscapes(h.screen()); !strings.Contains(s, " Qué es? · about the document · writing…") ||
+		!strings.Contains(s, "answer line 1") {
+		t.Errorf("the answer is not in the panel:\n%s", s)
+	}
+
+	// a follow-up replaces the answer and cancels the stream still running
+	h.keys("a")
+	h.typeText("y?")
+	h.keys("enter")
+	cancelled(t, f)
+	if len(f.queries) != 2 || f.queries[1].Question != "y?" || h.panel.question != "y?" || h.panel.answer.Lines != nil {
+		t.Fatalf("follow-up: queries %+v, panel %+v", f.queries, h.panel)
+	}
+	// s asks for a summary in its place, and s again closes it
+	h.keys("s")
+	cancelled(t, f)
+	if len(f.queries) != 3 || f.queries[2].Question != "" || h.panel == nil || h.panel.question != "" {
+		t.Fatalf("s over an answer: queries %+v", f.queries)
+	}
+	h.keys("s")
+	cancelled(t, f)
+	if h.panel != nil {
+		t.Error("s does not close the summary")
+	}
+}
+
+func TestAskPrompt(t *testing.T) {
+	h, f := summaryHarness(t)
+	h.keys("a")
+	h.typeText("never sent")
+	h.keys("esc")
+	h.keys("a", " ", "enter") // a blank question asks nothing
+	if len(f.queries) != 0 || h.prompt != "" || h.panel != nil {
+		t.Fatalf("Esc or a blank question: queries %+v, prompt %q", f.queries, h.prompt)
+	}
+	h.keys("a")
+	h.typeText(strings.Repeat("é", maxQuestion+10))
+	if len(h.input) != maxQuestion {
+		t.Errorf("the question is %d characters, want at most %d", len(h.input), maxQuestion)
+	}
+	h.keys("esc")
+	// keys typed in the prompt do not act on the page
+	top := h.top
+	h.keys("a", "j", "q", "s", "esc")
+	if h.top != top || h.quit || h.panel != nil {
+		t.Errorf("keys in the prompt reached the page: top %d, quit %v", h.top, h.quit)
+	}
+
+	f.err = errors.New("the local AI is off")
+	h.keys("a", "x", "enter")
+	if h.panel != nil || h.msg != "the local AI is off" {
+		t.Errorf("Ask error: panel %v, msg %q", h.panel != nil, h.msg)
+	}
+	h.page.Source = ""
+	h.keys("a")
+	if h.prompt != "" || !strings.Contains(h.msg, "no Markdown source") {
+		t.Errorf("without source: prompt %q, msg %q", h.prompt, h.msg)
+	}
+
+	h = newHarness(t, fixture(t)) // without an assistant, a does nothing
+	h.keys("a")
+	if h.prompt != "" || h.msg != "" {
+		t.Errorf("without an assistant: prompt %q, msg %q", h.prompt, h.msg)
 	}
 }
 

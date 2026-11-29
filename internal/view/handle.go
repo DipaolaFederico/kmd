@@ -2,6 +2,7 @@ package view
 
 import (
 	"os"
+	"strings"
 	"unicode"
 )
 
@@ -22,7 +23,7 @@ func isQuit(name string) bool {
 
 // handle applies one input event to the model.
 func (m *model) handle(k key) {
-	if m.prompt {
+	if m.prompt != "" {
 		m.handlePrompt(k)
 		return
 	}
@@ -86,13 +87,13 @@ func (m *model) handle(k key) {
 	case "H":
 		m.home()
 	case "esc":
-		if m.sum != nil {
-			m.closeSummary()
+		if m.panel != nil {
+			m.closePanel()
 			return
 		}
 		m.sel, m.query, m.matches = -1, "", nil
 	case "/":
-		m.prompt, m.input = true, nil
+		m.prompt, m.input = searchPrompt, nil
 	case "n":
 		m.gotoMatch(m.cur + 1)
 	case "N":
@@ -121,10 +122,14 @@ func (m *model) handle(k key) {
 		if m.opt.Assistant != nil {
 			m.toggleSummary()
 		}
+	case "a":
+		if m.opt.Assistant != nil {
+			m.openAsk()
+		}
 	case "J":
-		m.scrollSummary(1)
+		m.scrollPanel(1)
 	case "K":
-		m.scrollSummary(-1)
+		m.scrollPanel(-1)
 	case "mouse":
 		m.mouse(k)
 	}
@@ -133,20 +138,32 @@ func (m *model) handle(k key) {
 func (m *model) handlePrompt(k key) {
 	switch k.name {
 	case "enter":
-		m.prompt, m.sel = false, -1
-		m.search(string(m.input))
+		text := string(m.input)
+		if m.prompt == askPrompt {
+			m.prompt = ""
+			if strings.TrimSpace(text) != "" {
+				m.ask(text)
+			}
+			return
+		}
+		m.prompt, m.sel = "", -1
+		m.search(text)
 	case "esc", "ctrl-c", "ctrl-g":
-		m.prompt = false
+		m.prompt = ""
 	case "backspace":
 		if len(m.input) == 0 {
-			m.prompt = false
+			m.prompt = ""
 		} else {
 			m.input = m.input[:len(m.input)-1]
 		}
 	case "ctrl-u":
 		m.input = nil
 	case "char":
-		if unicode.IsPrint(k.r) && len(m.input) < 200 {
+		limit := 200
+		if m.prompt == askPrompt {
+			limit = maxQuestion
+		}
+		if unicode.IsPrint(k.r) && len(m.input) < limit {
 			m.input = append(m.input, k.r)
 		}
 	}
@@ -154,10 +171,10 @@ func (m *model) handlePrompt(k key) {
 
 func (m *model) mouse(k key) {
 	switch {
-	case k.btn == 64 && m.overPanel(k.y): // the wheel over the summary panel scrolls it
-		m.scrollSummary(-3)
+	case k.btn == 64 && m.overPanel(k.y): // the wheel over the panel scrolls it
+		m.scrollPanel(-3)
 	case k.btn == 65 && m.overPanel(k.y):
-		m.scrollSummary(3)
+		m.scrollPanel(3)
 	case k.btn == 64: // wheel up
 		m.scroll(-3)
 	case k.btn == 65:

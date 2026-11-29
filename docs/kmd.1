@@ -158,6 +158,17 @@ Print a bundled theme as an editable \fB.theme\fR file.
 .TP
 .B \-\-config
 Show the configuration file location, the effective settings and a template.
+.TP
+.B \-\-set " " \fIKEY\fB=\fIVALUE\fR
+Write a setting to the configuration file, creating it if needed: the key's
+first line is replaced (its later ones are removed), or one is added at the
+end, and the rest of the file, comments included, is kept. Each value is
+checked first, so a value kmd would refuse is never written. Repeatable, e.g.
+\fBkmd \-\-set theme=nord \-\-set pager=\fR (an empty value disables the pager).
+.TP
+.B \-\-unset " " \fIKEY\fR
+Remove a setting from the configuration file, so that its default applies.
+Repeatable; it also removes a key kmd does not know.
 .SS Other
 .TP
 .B \-\-completion " " \fISHELL\fR

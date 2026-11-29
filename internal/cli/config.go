@@ -92,27 +92,44 @@ const configTemplate = `# kmd configuration (key = value). Command-line flags ta
 `
 
 func loadConfig(path string) (config, error) {
-	c := config{path: path}
 	if path == "" {
-		return c, nil
+		return config{}, nil
 	}
+	data, err := readConfigText(path)
+	if os.IsNotExist(err) {
+		return config{path: path}, nil
+	}
+	if err != nil {
+		return config{path: path}, err
+	}
+	return parseConfig(path, string(data))
+}
+
+// maxConfigFile bounds the config file kmd reads (and --set writes).
+const maxConfigFile = 64 << 10
+
+// readConfigText reads the config file at path, of at most maxConfigFile.
+func readConfigText(path string) ([]byte, error) {
 	// #nosec G304 -- the config path comes from the user's environment.
 	f, err := os.Open(path)
-	if os.IsNotExist(err) {
-		return c, nil
-	}
 	if err != nil {
-		return c, err
+		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, 64<<10+1))
+	data, err := io.ReadAll(io.LimitReader(f, maxConfigFile+1))
 	if err != nil {
-		return c, err
+		return nil, err
 	}
-	if len(data) > 64<<10 {
-		return c, fmt.Errorf("%s: config file too large", path)
+	if len(data) > maxConfigFile {
+		return nil, fmt.Errorf("%s: config file too large", path)
 	}
-	for i, line := range strings.Split(string(data), "\n") {
+	return data, nil
+}
+
+// parseConfig reads data, the text of the config file at path.
+func parseConfig(path, data string) (config, error) {
+	c := config{path: path}
+	for i, line := range strings.Split(data, "\n") {
 		line = render.StripComment(line)
 		line = strings.TrimSpace(line)
 		if line == "" {

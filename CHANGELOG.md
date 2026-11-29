@@ -11,6 +11,9 @@ see CONTRIBUTING.md ("Changelog") for how to add one.
 
 ### Added
 
+- `kmd --set KEY=VALUE` and `kmd --unset KEY` change the config file without
+  an editor. They keep the rest of the file, comments included, and check
+  the new file first, so a value kmd would refuse is never written.
 - Experimental: a local AI assistant, which summarises the document in the
   viewer (`s`) and answers questions about it (`a`), is available in builds
   made with `-tags kmdai`; see docs/experimental/ai.md.

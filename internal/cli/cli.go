@@ -97,6 +97,7 @@ type options struct {
 	section      string
 	base         *url.URL // --base
 	showConfig   bool
+	edits        configEdits // --set KEY=VALUE and --unset KEY, in order
 	completion   string
 	version      bool
 	ai           aiFlags
@@ -151,6 +152,9 @@ Themes and configuration:
       --list-themes        list bundled and user themes
       --theme-template T   print theme T as an editable .theme file
       --config             show config locations and effective settings
+      --set KEY=VALUE      write a setting to the config file, keeping the
+                           rest of it (repeatable), e.g. kmd --set theme=nord
+      --unset KEY          remove a setting from the config file (repeatable)
 
 Other:
       --completion SHELL   print shell completion (bash | zsh | fish)
@@ -211,6 +215,8 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	boolean(&o.notes, "notes")
 	boolean(&o.listThemes, "list-themes")
 	boolean(&o.showConfig, "config")
+	fs.Var(setFlag{&o.edits}, "set", "")
+	fs.Var(unsetFlag{&o.edits}, "unset", "")
 	boolean(&o.version, "v", "version")
 	o.ai.register(boolean)
 
@@ -253,9 +259,23 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	return o, o.checkModes()
 }
 
+// editFlags counts --set and --unset among the flags given: the others
+// are not used with them, and would be ignored.
+func (o options) editFlags() int {
+	n := 0
+	for _, f := range []string{"set", "unset"} {
+		if o.explicitFlag[f] {
+			n++
+		}
+	}
+	return n
+}
+
 // checkModes rejects modes used with files or flags they do not support.
 func (o options) checkModes() error {
 	switch {
+	case len(o.edits) > 0 && (len(o.files) > 0 || len(o.explicitFlag) > o.editFlags()):
+		return errors.New("--set and --unset take no file and no other option")
 	case o.follow && len(o.files) != 1:
 		return errors.New("--follow needs exactly one file")
 	case o.slides && (len(o.files) > 1 || o.toc):
@@ -527,6 +547,9 @@ func Run(env Env) int {
 		}
 		_, _ = io.WriteString(env.Stdout, t)
 		return 0
+	case len(o.edits) > 0:
+		// before reading the config file: --unset can mend a broken one
+		return editConfig(env, o.edits)
 	}
 
 	cfg, err := readConfig(env.Getenv)

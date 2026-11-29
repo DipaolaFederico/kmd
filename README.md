@@ -233,6 +233,8 @@ Themes and configuration:
       --list-themes        bundled and user themes (with color swatches)
       --theme-template T   print theme T as an editable file
       --config             config location, effective settings and a template
+      --set KEY=VALUE      write a setting to the config file (repeatable)
+      --unset KEY          remove a setting from the config file (repeatable)
 Other:
       --completion SHELL   bash | zsh | fish
   -v, --version · -h, --help
@@ -491,6 +493,16 @@ kmd reads `~/.config/kmd/config` (or `$XDG_CONFIG_HOME/kmd/config`, or the
 path in `$KMD_CONFIG`). `XDG_CONFIG_HOME` and `HOME` are used only when they
 are absolute paths, and `KMD_CONFIG` must be absolute. `kmd --config` prints
 the file in use, the effective settings and a template.
+
+`kmd --set KEY=VALUE` and `kmd --unset KEY` change the file without opening
+an editor, and keep the rest of it, comments included. A value kmd would
+refuse is never written. They can be repeated:
+
+```sh
+kmd --set theme=nord --set max-width=100
+kmd --set pager=        # never page
+kmd --unset theme       # back to the default
+```
 
 ```ini
 theme       = auto

@@ -24,7 +24,8 @@ make test-ai     # vet, staticcheck, dead code, race tests, coverage,
                  # govulncheck and gosec with the tag
 ```
 
-or `go build -tags kmdai .`. A build without the tag contains none of this
+or `go build -tags kmdai .`. A tagged binary is about 1.2 MB larger, as it
+links the network client. A build without the tag contains none of this
 code and makes no network requests, as the README promises.
 
 ## Configuration
@@ -52,7 +53,10 @@ feature is experimental):
   create the key, and start `llama serve` with the model's options: a
   command line, plus a systemd user unit on Linux or a launchd agent on
   macOS (untested). It runs nothing; the only thing it looks up is where
-  `llama` is on `PATH`. A path with control characters is refused.
+  `llama` is on `PATH` (an absolute path only). A path with control
+  characters is refused. The commands remove a stale socket before
+  `llama serve` starts, since it cannot bind one left behind, but only if
+  the file there is a socket.
 - `kmd --ai-check` connects to the configured server and reports what it
   finds, one line at a time:
 
@@ -69,9 +73,10 @@ feature is experimental):
   there" (not HTTP, or no `/health`), "still loading", "wrong or missing
   key" (401) and "no model loaded" each get their own message, naming the
   next step. A model without image support is reported but is not an
-  error. Over TCP it says that a socket is safer. The exit status is 0
-  when the server works, 1 when it does not and 2 for a configuration
-  error; it also says when `ai` is still `off`.
+  error. Over TCP it says that a socket is safer. The whole check takes
+  at most 90 s. The exit status is 0 when the server works, 1 when it
+  does not and 2 for a configuration error; it also says when `ai` is
+  still `off`.
 
 The reference model is
 [LiquidAI/LFM3-VL-2B](https://huggingface.co/LiquidAI/LFM3-VL-2B) (GGUF

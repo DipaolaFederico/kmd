@@ -104,19 +104,19 @@ func (h header) check(body io.Reader) error {
 	if m := bodyError(b); m != "" {
 		msg = m
 	}
-	return &StatusError{Code: h.status, Message: msg}
+	return &statusError{code: h.status, message: msg}
 }
 
-// StatusError is a response other than 200 OK or a redirect, so that
+// statusError is a response other than 200 OK or a redirect, so that
 // kmd --ai-check can tell a wrong key (401) from a server that is still
 // loading (503) or is not a model server at all (404).
-type StatusError struct {
-	Code    int
-	Message string // printable: the server's error message or status reason
+type statusError struct {
+	code    int
+	message string // printable: the server's error message or status reason
 }
 
-func (e *StatusError) Error() string {
-	return fmt.Sprintf("the local AI server answered %d: %s", e.Code, e.Message)
+func (e *statusError) Error() string {
+	return fmt.Sprintf("the local AI server answered %d: %s", e.code, e.message)
 }
 
 // rawLine reads one CRLF- or LF-terminated line, without its terminator,

@@ -11,20 +11,21 @@ import (
 	"unicode"
 )
 
-// The reference model and the llama serve options measured in issue #44:
-// its context and the sampling parameters LiquidAI recommends for it.
-const (
-	modelRef = "LiquidAI/LFM3-VL-2B-GGUF:Q4_0"
-	agentID  = "com.github.dipaolafederico.kmd-llama"
-)
+// modelRef is the reference model (issue #44), as llama serve -hf names it.
+const modelRef = "LiquidAI/LFM3-VL-2B-GGUF:Q4_0"
 
+// modelOptions are the llama serve options measured in #44: the context and
+// the sampling parameters LiquidAI recommends for the model.
 var modelOptions = []string{"-c", "32768", "--temp", "0.1", "--top-p", "1.0", "--top-k", "50", "--min-p", "0.0", "--repeat-penalty", "1.1"}
+
+// agentID names the launchd agent and its plist file.
+const agentID = "com.github.dipaolafederico.kmd-llama"
 
 // SetupEnv is what kmd --ai-setup needs to know about this machine.
 type SetupEnv struct {
 	GOOS       string // runtime.GOOS
 	ConfigFile string // kmd's config file ("" if there is none)
-	Llama      string // the full path of llama, "" when it is not on PATH
+	Llama      string // the absolute path of llama, "" when it is not on PATH
 }
 
 // Setup writes, for kmd --ai-setup, how to install llama.cpp and the model
@@ -35,9 +36,11 @@ func Setup(w io.Writer, cfg Config, env SetupEnv) error {
 	if err != nil {
 		return err
 	}
-	for _, p := range [][2]string{{"ai-key-file", cfg.KeyFile}, {"the config file", env.ConfigFile}, {"llama", env.Llama}} {
-		if strings.ContainsFunc(p[1], unicode.IsControl) {
-			return fmt.Errorf("the path of %s contains control characters", p[0])
+	for _, p := range []struct{ name, path string }{
+		{"ai-key-file", cfg.KeyFile}, {"the config file", env.ConfigFile}, {"llama", env.Llama},
+	} {
+		if strings.ContainsFunc(p.path, unicode.IsControl) {
+			return fmt.Errorf("the path of %s contains control characters", p.name)
 		}
 	}
 	s := recipe{ep: ep, cfg: cfg, env: env, quote: shQuote}
@@ -55,14 +58,24 @@ type recipe struct {
 	quote func(string) string // for the shell the commands are typed in
 }
 
+const setupIntro = `Set up the local server for kmd's experimental AI. kmd only prints this: it
+installs, downloads and starts nothing.
+
+`
+
 func (s recipe) write(w io.Writer) {
-	fmt.Fprint(w, "Set up the local server for kmd's experimental AI. kmd only prints this: it\ninstalls, downloads and starts nothing.\n\n")
+	fmt.Fprint(w, setupIntro)
 	s.install(w)
 	s.key(w)
 	s.server(w)
 	s.config(w)
 	fmt.Fprint(w, "5. Check that kmd reaches it:\n\n   kmd --ai-check\n")
 }
+
+const linuxInstall = `   # the release archive for your platform from
+   # https://github.com/ggml-org/llama.cpp/releases, or brew install llama.cpp
+   # (distribution packages are often too old)
+`
 
 func (s recipe) install(w io.Writer) {
 	fmt.Fprint(w, "1. Install llama.cpp (b11960 or newer) and download the model once:\n\n")
@@ -72,34 +85,47 @@ func (s recipe) install(w io.Writer) {
 	case "windows":
 		fmt.Fprint(w, "   winget install llama.cpp\n")
 	default:
-		fmt.Fprint(w, "   # the release archive for your platform from\n   # https://github.com/ggml-org/llama.cpp/releases, or brew install llama.cpp\n   # (distribution packages are often too old)\n")
+		fmt.Fprint(w, linuxInstall)
 	}
 	fmt.Fprintf(w, "   llama download -hf %s     # model and vision projector, ~1.25 GB\n\n", modelRef)
 }
 
+const noKey = `2. No ai-key-file is configured, so the server will take no key and any
+   local user can use it. To use one, set ai-key-file to an absolute path
+   in the config file and run kmd --ai-setup again.
+
+`
+
+// windowsKey writes 32 random bytes, in base64, to the file (second %s) in
+// the directory (first %s). Untested; meant for Windows PowerShell 5.1 and 7.
+const windowsKey = `   New-Item -ItemType Directory -Force %s | Out-Null
+   $b = [byte[]]::new(32); [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+   [Convert]::ToBase64String($b) | Set-Content -NoNewline %s
+
+`
+
 func (s recipe) key(w io.Writer) {
 	k := s.cfg.KeyFile
 	if k == "" {
-		fmt.Fprint(w, "2. No ai-key-file is configured, so the server will take no key and any\n   local user can use it. To use one, set ai-key-file to an absolute path\n   in the config file and run kmd --ai-setup again.\n\n")
+		fmt.Fprint(w, noKey)
 		return
 	}
 	fmt.Fprint(w, "2. Create the API key, so that other local users cannot use the server:\n\n")
-	dir, q := parentDir(k), s.quote(k)
 	if s.env.GOOS == "windows" {
-		fmt.Fprintf(w, "   New-Item -ItemType Directory -Force %s | Out-Null\n", s.quote(dir))
-		fmt.Fprintf(w, "   $b = [byte[]]::new(32); [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)\n   [Convert]::ToBase64String($b) | Set-Content -NoNewline %s\n\n", q)
+		fmt.Fprintf(w, windowsKey, s.quote(parentDir(k)), s.quote(k))
 		return
 	}
-	fmt.Fprintf(w, "   mkdir -p %s && (umask 077; head -c 32 /dev/urandom | base64 > %s)\n\n", s.quote(dir), q)
+	fmt.Fprintf(w, "   mkdir -p %s && (umask 077; head -c 32 /dev/urandom | base64 > %s)\n\n", s.quote(parentDir(k)), s.quote(k))
 }
 
 // parentDir is filepath.Dir for either kind of separator: the path is for
 // the target OS, which in tests is not the one running.
 func parentDir(p string) string {
-	if i := strings.LastIndexAny(p, `/\`); i > 0 {
-		return p[:i]
+	i := strings.LastIndexAny(p, `/\`)
+	if i <= 0 {
+		return p[:i+1] // "/" for "/k"; "" cannot happen: the path is absolute
 	}
-	return p
+	return p[:i]
 }
 
 // args is the llama serve command line, without the program.
@@ -118,11 +144,17 @@ func (s recipe) args() []string {
 	return append(append(a, "--no-ui"), modelOptions...)
 }
 
+// removeSocket is a POSIX shell script that deletes a stale socket at $1:
+// llama serve leaves its socket behind, and then cannot bind it again. It
+// deletes only a socket, in case ai-url names some other file by mistake,
+// and succeeds when there is none.
+const removeSocket = `[ ! -S "$1" ] || rm -f -- "$1"`
+
 func (s recipe) server(w io.Writer) {
 	fmt.Fprint(w, "3. Start the server:\n\n   ")
-	if s.ep.network == "unix" {
-		// llama serve leaves its socket behind, and then cannot bind it again
-		fmt.Fprintf(w, "rm -f %s; ", s.quote(s.ep.address))
+	if s.ep.network == "unix" && s.env.GOOS != "windows" {
+		sock := s.quote(s.ep.address)
+		fmt.Fprintf(w, "[ ! -S %s ] || rm -f -- %s; ", sock, sock)
 	}
 	fmt.Fprintf(w, "%s\n\n", s.line("llama", s.quote))
 	switch s.env.GOOS {
@@ -131,9 +163,20 @@ func (s recipe) server(w io.Writer) {
 	case "darwin":
 		s.launchd(w)
 	}
-	if s.ep.network == "tcp" && s.env.GOOS != "windows" {
-		fmt.Fprint(w, "   A Unix socket is safer than a TCP port (docs/experimental/ai.md, \"Threat\n   model\"): set ai-url to unix:// and a path in a directory only you can\n   open, and run kmd --ai-setup again.\n\n")
+	if note := socketAdvice(s.ep, s.env.GOOS); note != "" {
+		fmt.Fprintf(w, "   %s: set ai-url to unix:// and a path in a\n   directory only you can open, and run kmd --ai-setup again.\n\n", note)
 	}
+}
+
+// socketAdvice is the advice, shared by --ai-setup and --ai-check, to use
+// a socket instead of TCP (docs/experimental/ai.md, "Threat model"), or ""
+// where it does not apply: on a socket already, or on Windows, where the
+// recipe is TCP only.
+func socketAdvice(ep endpoint, goos string) string {
+	if ep.network != "tcp" || goos == "windows" {
+		return ""
+	}
+	return "TCP: another local user can take this port while the server is down; a Unix socket is safer"
 }
 
 // line is the command line with every argument quoted by q.
@@ -159,44 +202,77 @@ func (s recipe) llama() (path string, guess bool) {
 
 const notOnPath = "llama is not on PATH: put its full path below"
 
+// systemdUnit is the unit file: the stale-socket lines (first and third
+// %s, or "") around the ExecStart command (second %s).
+const systemdUnit = `   [Unit]
+   Description=Local model server for kmd (llama.cpp, LFM3-VL-2B)
+
+   [Service]
+%s   ExecStart=%s
+%s   Restart=on-failure
+
+   [Install]
+   WantedBy=default.target
+
+   systemctl --user daemon-reload && systemctl --user enable --now kmd-llama
+
+`
+
 func (s recipe) systemd(w io.Writer) {
 	fmt.Fprint(w, "   or let systemd start it when you log in, from\n   ~/.config/systemd/user/kmd-llama.service:\n\n")
 	llama, guess := s.llama()
 	if guess {
 		fmt.Fprintf(w, "   # %s\n", notOnPath)
 	}
-	fmt.Fprint(w, "   [Unit]\n   Description=Local model server for kmd (llama.cpp, LFM3-VL-2B)\n\n   [Service]\n")
+	var pre, post string
 	if s.ep.network == "unix" {
-		fmt.Fprintf(w, "   ExecStartPre=/bin/rm -f %s\n", systemdQuote(s.ep.address))
+		rm := "/bin/sh -c " + systemdQuote(removeSocket) + " sh " + systemdQuote(s.ep.address)
+		pre, post = "   ExecStartPre="+rm+"\n", "   ExecStopPost="+rm+"\n"
 	}
-	fmt.Fprintf(w, "   ExecStart=%s\n", s.line(llama, systemdQuote))
-	if s.ep.network == "unix" {
-		fmt.Fprintf(w, "   ExecStopPost=/bin/rm -f %s\n", systemdQuote(s.ep.address))
-	}
-	fmt.Fprint(w, "   Restart=on-failure\n\n   [Install]\n   WantedBy=default.target\n\n")
-	fmt.Fprint(w, "   systemctl --user daemon-reload && systemctl --user enable --now kmd-llama\n\n")
+	fmt.Fprintf(w, systemdUnit, pre, s.line(llama, systemdQuote), post)
 }
+
+// The launchd agent, around its ProgramArguments.
+const (
+	plistHead = `   <?xml version="1.0" encoding="UTF-8"?>
+   <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+   <plist version="1.0">
+   <dict>
+     <key>Label</key><string>` + agentID + `</string>
+     <key>ProgramArguments</key>
+     <array>
+`
+	plistTail = `     </array>
+     <key>RunAtLoad</key><true/>
+     <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+   </dict>
+   </plist>
+
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/` + agentID + `.plist
+
+`
+)
 
 func (s recipe) launchd(w io.Writer) {
 	fmt.Fprintf(w, "   or let launchd start it when you log in (untested), from\n   ~/Library/LaunchAgents/%s.plist:\n\n", agentID)
-	llama, guess := s.llama()
-	var prog []string
+	fmt.Fprint(w, plistHead)
+	str := func(a string) { fmt.Fprintf(w, "       <string>%s</string>\n", html.EscapeString(a)) }
 	if s.ep.network == "unix" {
 		// no shell runs ProgramArguments: sh removes the stale socket, with
 		// the path as an argument rather than inside the script
-		prog = []string{"/bin/sh", "-c", `rm -f -- "$0" && exec "$@"`, s.ep.address}
-	}
-	prog = append(append(prog, llama), s.args()...)
-	fmt.Fprint(w, "   <?xml version=\"1.0\" encoding=\"UTF-8\"?>\n   <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n")
-	fmt.Fprintf(w, "   <plist version=\"1.0\">\n   <dict>\n     <key>Label</key><string>%s</string>\n     <key>ProgramArguments</key>\n     <array>\n", agentID)
-	for _, a := range prog {
-		if a == llama && guess {
-			fmt.Fprintf(w, "       <!-- %s -->\n", notOnPath)
+		for _, a := range []string{"/bin/sh", "-c", removeSocket + `; shift; exec "$@"`, "sh", s.ep.address} {
+			str(a)
 		}
-		fmt.Fprintf(w, "       <string>%s</string>\n", html.EscapeString(a))
 	}
-	fmt.Fprint(w, "     </array>\n     <key>RunAtLoad</key><true/>\n     <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>\n   </dict>\n   </plist>\n\n")
-	fmt.Fprintf(w, "   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/%s.plist\n\n", agentID)
+	llama, guess := s.llama()
+	if guess {
+		fmt.Fprintf(w, "       <!-- %s -->\n", notOnPath)
+	}
+	str(llama)
+	for _, a := range s.args() {
+		str(a)
+	}
+	fmt.Fprint(w, plistTail)
 }
 
 func (s recipe) config(w io.Writer) {
@@ -212,13 +288,14 @@ func (s recipe) config(w io.Writer) {
 }
 
 // plain reports whether s needs no quoting in any of the shells below.
+// Not ',' or '@': PowerShell builds arrays and splats with them.
 func plain(s string) bool {
 	return s != "" && !strings.ContainsFunc(s, func(r rune) bool {
-		return !(r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("/._-:+=,@", r)))
+		return !(r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("/._-:+=", r)))
 	})
 }
 
-// shQuote quotes s for a POSIX shell.
+// shQuote quotes s for a POSIX shell: in '…' only ' is special.
 func shQuote(s string) string {
 	if plain(s) {
 		return s
@@ -226,12 +303,15 @@ func shQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// psQuote quotes s for PowerShell, where only ' is special in '…'.
+// psQuotes are the characters PowerShell takes for ' in a '…' string.
+var psQuotes = strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019", "\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b")
+
+// psQuote quotes s for PowerShell, doubling each kind of single quote.
 func psQuote(s string) string {
 	if plain(s) {
 		return s
 	}
-	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+	return "'" + psQuotes.Replace(s) + "'"
 }
 
 // systemdQuote quotes s for an Exec line of a unit file, which expands %

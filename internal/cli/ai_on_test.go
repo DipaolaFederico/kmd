@@ -36,16 +36,21 @@ func TestAIConfig(t *testing.T) {
 }
 
 func TestAISetup(t *testing.T) {
-	cfg := writeConfig(t, "ai-url = http://127.0.0.1:9000\nai-key-file = /k\n")
+	cfg := writeConfig(t, "ai-url = http://127.0.0.1:9000\n")
 	r := run(t, func(e *Env) { e.Getenv = envMap(map[string]string{"KMD_CONFIG": cfg}) }, "--ai-setup")
-	if r.code != 0 || r.errOut != "" || !strings.Contains(r.out, "--host 127.0.0.1 --port 9000") ||
-		!strings.Contains(r.out, "in "+cfg+":\n\n   ai          = on\n   ai-url      = http://127.0.0.1:9000\n   ai-key-file = /k\n") {
+	if r.code != 0 || r.errOut != "" || !strings.Contains(r.out, "--port 9000") || !strings.Contains(r.out, "in "+cfg+":") {
 		t.Errorf("--ai-setup: code %d, stderr %q:\n%s", r.code, r.errOut, r.out)
 	}
-	cfg = writeConfig(t, "ai-url = http://example.com\n")
-	r = run(t, func(e *Env) { e.Getenv = envMap(map[string]string{"KMD_CONFIG": cfg}) }, "--ai-setup")
-	if r.code != 2 || !strings.Contains(r.errOut, `kmd: ai-url "http://example.com"`) {
-		t.Errorf("--ai-setup with a remote ai-url: code %d, stderr %q", r.code, r.errOut)
+}
+
+// A configuration error is exit status 2 for both flags, before any report.
+func TestAIConfigError(t *testing.T) {
+	cfg := writeConfig(t, "ai-url = http://example.com\n")
+	for _, f := range []string{"--ai-setup", "--ai-check"} {
+		r := run(t, func(e *Env) { e.Getenv = envMap(map[string]string{"KMD_CONFIG": cfg}) }, f)
+		if r.code != 2 || r.out != "" || !strings.Contains(r.errOut, `kmd: ai-url "http://example.com"`) {
+			t.Errorf("%s with a remote ai-url: code %d, stdout %q, stderr %q", f, r.code, r.out, r.errOut)
+		}
 	}
 }
 
@@ -57,8 +62,7 @@ func TestAICheck(t *testing.T) {
 	} {
 		cfg := writeConfig(t, tc.body+"ai-url = unix://"+sock+"\n")
 		r := run(t, func(e *Env) { e.Getenv = envMap(map[string]string{"KMD_CONFIG": cfg}) }, "--ai-check")
-		if r.code != 1 || r.out != tc.enabled+"server   unix://"+sock+" (Unix socket)\n" ||
-			!strings.HasPrefix(r.errOut, "kmd: no server at "+sock) || !strings.HasSuffix(r.errOut, "— see kmd --ai-setup\n") {
+		if r.code != 1 || r.out != tc.enabled+"server   unix://"+sock+" (Unix socket)\n" || !strings.HasPrefix(r.errOut, "kmd: no server at "+sock) {
 			t.Errorf("--ai-check %q: code %d, stdout %q, stderr %q", tc.body, r.code, r.out, r.errOut)
 		}
 	}

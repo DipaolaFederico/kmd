@@ -24,6 +24,9 @@ const (
 	longText  = 200 // a server's error message or model name
 )
 
+// errNotHTTP: whatever listens at the address does not speak HTTP.
+var errNotHTTP = errors.New("not an HTTP/1.x response")
+
 // header is what kmd needs from the response headers.
 type header struct {
 	status  int
@@ -42,7 +45,7 @@ func readHeader(br *bufio.Reader) (header, error) {
 	code, reason, _ := strings.Cut(rest, " ")
 	h.status, err = strconv.Atoi(code)
 	if !strings.HasPrefix(proto, "HTTP/1.") || err != nil || len(code) != 3 {
-		return header{}, fmt.Errorf("not an HTTP/1.x response: %q", printable(line, shortText))
+		return header{}, fmt.Errorf("%w: %q", errNotHTTP, printable(line, shortText))
 	}
 	h.reason = reason
 	for range maxHeaders {
@@ -101,7 +104,19 @@ func (h header) check(body io.Reader) error {
 	if m := bodyError(b); m != "" {
 		msg = m
 	}
-	return fmt.Errorf("the local AI server answered %d: %s", h.status, msg)
+	return &StatusError{Code: h.status, Message: msg}
+}
+
+// StatusError is a response other than 200 OK or a redirect, so that
+// kmd --ai-check can tell a wrong key (401) from a server that is still
+// loading (503) or is not a model server at all (404).
+type StatusError struct {
+	Code    int
+	Message string // printable: the server's error message or status reason
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("the local AI server answered %d: %s", e.Code, e.Message)
 }
 
 // rawLine reads one CRLF- or LF-terminated line, without its terminator,

@@ -24,3 +24,12 @@ func TestAIKeysWithoutAI(t *testing.T) {
 		}
 	}
 }
+
+// The AI's flags exist only in builds made with -tags kmdai.
+func TestAIFlagsWithoutAI(t *testing.T) {
+	for _, f := range []string{"--ai-setup", "--ai-check"} {
+		if r := run(t, nil, f); r.code != 2 || !strings.Contains(r.errOut, "flag provided but not defined") {
+			t.Errorf("%s: code %d, stderr %q", f, r.code, r.errOut)
+		}
+	}
+}

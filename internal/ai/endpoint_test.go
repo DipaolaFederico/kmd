@@ -46,6 +46,7 @@ func TestParseEndpointRejects(t *testing.T) {
 		"unix://host/sock",              // host in a socket URL
 		"unix:relative.sock",            // opaque
 		"unix:///",                      // no socket
+		"unix:///tmp/%1b[2J.sock",       // control characters
 		"%zz",                           // not a URL
 	} {
 		if ep, err := parseEndpoint(raw); err == nil {

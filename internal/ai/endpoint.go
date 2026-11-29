@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // endpoint is where the server listens, as net.Dial wants it.
@@ -43,6 +44,10 @@ func endpointOf(raw string) (endpoint, error) {
 	case "unix":
 		if u.Host != "" || !filepath.IsAbs(u.Path) || strings.HasSuffix(u.Path, "/") {
 			return endpoint{}, errors.New("want unix:///absolute/path/to/socket")
+		}
+		if strings.ContainsFunc(u.Path, unicode.IsControl) {
+			// %1b decodes to ESC, and kmd --ai-setup prints the path
+			return endpoint{}, errors.New("the socket path contains control characters")
 		}
 		return endpoint{network: "unix", address: u.Path, host: "localhost"}, nil
 	case "http":

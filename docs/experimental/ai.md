@@ -13,8 +13,8 @@ talks to it. The plan is tracked in the GitHub issues labelled
 ## Status
 
 The build tag, the configuration keys, the CI job, the client in
-`internal/ai`, the prompts and the rendering of answers exist. Nothing in
-kmd calls them yet: the first user is `--ai-check` (#48).
+`internal/ai`, the prompts, the rendering of answers, `--ai-setup` and
+`--ai-check` exist. The viewer does not use the assistant yet (#49–#51).
 
 ## Building
 
@@ -40,6 +40,38 @@ build, the effective values):
 
 A build without the tag accepts these keys, so one config file serves both,
 and prints a one-line notice when `ai = on`.
+
+## Setting up the server
+
+kmd never installs, downloads or starts the model, so a tagged build has
+two flags to help (they are not in `--help` or the completions while the
+feature is experimental):
+
+- `kmd --ai-setup` prints, for this OS and with the paths of the current
+  configuration filled in, how to install llama.cpp, download the model,
+  create the key, and start `llama serve` with the model's options: a
+  command line, plus a systemd user unit on Linux or a launchd agent on
+  macOS (untested). It runs nothing; the only thing it looks up is where
+  `llama` is on `PATH`. A path with control characters is refused.
+- `kmd --ai-check` connects to the configured server and reports what it
+  finds, one line at a time:
+
+  ```
+  server   unix:///run/user/1000/kmd-llama.sock (Unix socket)
+  health   ok
+  model    LiquidAI/LFM3-VL-2B-GGUF:Q4_0
+  images   yes
+  latency  first token 95ms, 16 tokens 441ms
+  ```
+
+  It asks `/health` first, which needs no key, so that "no server" (the
+  server is down, or on another socket or port), "something else is
+  there" (not HTTP, or no `/health`), "still loading", "wrong or missing
+  key" (401) and "no model loaded" each get their own message, naming the
+  next step. A model without image support is reported but is not an
+  error. Over TCP it says that a socket is safer. The exit status is 0
+  when the server works, 1 when it does not and 2 for a configuration
+  error; it also says when `ai` is still `off`.
 
 The reference model is
 [LiquidAI/LFM3-VL-2B](https://huggingface.co/LiquidAI/LFM3-VL-2B) (GGUF
@@ -117,8 +149,7 @@ most. A squatter learns a key to the user's own local server, while the
 document, the more valuable of the two, would reach it with or without
 the key. Checking the listener's owner is possible only on some systems
 (`/proc/net/tcp` on Linux) and racy, so kmd does not; instead
-`--ai-check` (#48) will say when the connection is TCP and recommend the
-socket.
+`--ai-check` says when the connection is TCP and recommends the socket.
 
 The key file is read only from an absolute path. kmd refuses it unless it
 is a regular file of at most 4 KiB that only its owner can read (`chmod

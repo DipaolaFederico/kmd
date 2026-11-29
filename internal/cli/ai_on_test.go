@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -30,6 +31,35 @@ func TestAIConfig(t *testing.T) {
 			if !strings.Contains(r.out, w) {
 				t.Errorf("%q: --config lacks %q:\n%s", tc.body, w, r.out)
 			}
+		}
+	}
+}
+
+func TestAISetup(t *testing.T) {
+	cfg := writeConfig(t, "ai-url = http://127.0.0.1:9000\nai-key-file = /k\n")
+	r := run(t, func(e *Env) { e.Getenv = envMap(map[string]string{"KMD_CONFIG": cfg}) }, "--ai-setup")
+	if r.code != 0 || r.errOut != "" || !strings.Contains(r.out, "--host 127.0.0.1 --port 9000") ||
+		!strings.Contains(r.out, "in "+cfg+":\n\n   ai          = on\n   ai-url      = http://127.0.0.1:9000\n   ai-key-file = /k\n") {
+		t.Errorf("--ai-setup: code %d, stderr %q:\n%s", r.code, r.errOut, r.out)
+	}
+	cfg = writeConfig(t, "ai-url = http://example.com\n")
+	r = run(t, func(e *Env) { e.Getenv = envMap(map[string]string{"KMD_CONFIG": cfg}) }, "--ai-setup")
+	if r.code != 2 || !strings.Contains(r.errOut, `kmd: ai-url "http://example.com"`) {
+		t.Errorf("--ai-setup with a remote ai-url: code %d, stderr %q", r.code, r.errOut)
+	}
+}
+
+func TestAICheck(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "none.sock")
+	for _, tc := range []struct{ body, enabled string }{
+		{"", "enabled  no: kmd will not use the server until ai = on in the config file\n"},
+		{"ai = on\n", ""},
+	} {
+		cfg := writeConfig(t, tc.body+"ai-url = unix://"+sock+"\n")
+		r := run(t, func(e *Env) { e.Getenv = envMap(map[string]string{"KMD_CONFIG": cfg}) }, "--ai-check")
+		if r.code != 1 || r.out != tc.enabled+"server   unix://"+sock+" (Unix socket)\n" ||
+			!strings.HasPrefix(r.errOut, "kmd: no server at "+sock) || !strings.HasSuffix(r.errOut, "— see kmd --ai-setup\n") {
+			t.Errorf("--ai-check %q: code %d, stdout %q, stderr %q", tc.body, r.code, r.out, r.errOut)
 		}
 	}
 }

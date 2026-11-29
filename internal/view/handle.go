@@ -154,9 +154,9 @@ func (m *model) handlePrompt(k key) {
 
 func (m *model) mouse(k key) {
 	switch {
-	case k.btn == 64 && m.sum != nil && k.y >= m.viewH(): // wheel up over the summary panel
+	case k.btn == 64 && m.overPanel(k.y): // the wheel over the summary panel scrolls it
 		m.scrollSummary(-3)
-	case k.btn == 65 && m.sum != nil && k.y >= m.viewH():
+	case k.btn == 65 && m.overPanel(k.y):
 		m.scrollSummary(3)
 	case k.btn == 64: // wheel up
 		m.scroll(-3)

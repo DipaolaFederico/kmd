@@ -183,7 +183,8 @@ func (s *session) loop(tick <-chan time.Time) error {
 		case fn := <-s.m.bg:
 			open := s.m.sum != nil
 			s.m.applyBackground(fn)
-			// only the picker and the summary panel show background work
+			// only the picker and the summary panel show background work;
+			// a result that closed the panel (an error) shows too
 			redraw = s.m.picking || open || s.m.sum != nil
 		case <-tick:
 			redraw = s.m.tick()

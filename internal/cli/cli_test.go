@@ -1268,3 +1268,31 @@ func TestAutoThemeBackground(t *testing.T) {
 		t.Error("the background did not change the colors")
 	}
 }
+
+// The viewer's pages carry the Markdown they were rendered from, with the
+// titles of several documents, so that the assistant's sections line up
+// with the page's headings.
+func TestViewerPageSource(t *testing.T) {
+	a := writeFile(t, "a.md", "# A\n\ntext\n")
+	b := writeFile(t, "b.md", "## B\n")
+	var got view.Options
+	viewer := func(e *Env) {
+		e.StdoutTTY, e.Cols, e.Rows = true, 80, 20
+		e.View = func(o view.Options) error { got = o; return nil }
+	}
+	for _, tc := range []struct {
+		args     []string
+		source   string
+		headings int
+	}{
+		{[]string{a}, "# A\n\ntext\n", 1},
+		{[]string{a, b}, "# a\\.md\n\n# A\n\ntext\n\n\n# b\\.md\n\n## B\n\n\n", 4},
+		{[]string{"--section", "A", a}, "", 1},
+	} {
+		run(t, viewer, append([]string{"--view"}, tc.args...)...)
+		p, err := got.Load("", 80)
+		if err != nil || p.Source != tc.source || len(p.Headings) != tc.headings || got.First.Source != tc.source {
+			t.Errorf("%v: err %v, source %q, %d headings", tc.args, err, p.Source, len(p.Headings))
+		}
+	}
+}

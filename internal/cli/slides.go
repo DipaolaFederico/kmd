@@ -128,7 +128,7 @@ func slideImages(s settings) termimg.Protocol {
 // for the presentation and its notes window so that their numbers agree.
 // front is the front matter, which a section (sec) leaves out.
 func readDeck(env Env, name, sec string, vs settings, in *sources) (slides []*md.Node, front, base string, err error) {
-	doc, base, err := loadDoc(env, name, "", vs, in)
+	doc, base, _, err := loadDoc(env, name, "", vs, in)
 	if err != nil {
 		return nil, "", "", err
 	}

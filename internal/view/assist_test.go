@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ type fakeAssistant struct {
 	parts   chan Answer
 	end     chan error
 	ctxDone chan struct{} // receives once per stream that saw its context cancelled
+	section [2]string     // what Query.Section returned, read by the stream
 }
 
 func newFakeAssistant() *fakeAssistant {
@@ -31,6 +33,7 @@ func (f *fakeAssistant) Summary(q Query) (Stream, error) {
 		return nil, f.err
 	}
 	return func(ctx context.Context, on func(Answer)) error {
+		f.section[0], f.section[1] = q.Section()
 		for {
 			select {
 			case a := <-f.parts:
@@ -45,12 +48,12 @@ func (f *fakeAssistant) Summary(q Query) (Stream, error) {
 	}, nil
 }
 
-// lines is an Answer.Lines that writes n numbered lines.
-func lines(n int) func(int) []string {
-	return func(cols int) []string {
+// numberedLines is an Answer.Lines that writes n lines, "answer line 1"…
+func numberedLines(n int) func(int) []string {
+	return func(int) []string {
 		var out []string
 		for i := range n {
-			out = append(out, "answer line "+strings.Repeat("·", i%3)+string(rune('a'+i)))
+			out = append(out, "answer line "+strconv.Itoa(i+1))
 		}
 		return out
 	}
@@ -78,11 +81,21 @@ func (h *harness) await(t *testing.T, cond func() bool) {
 	}
 }
 
-// send hands a to the stream and applies it.
-func (h *harness) send(t *testing.T, f *fakeAssistant, a Answer) {
+// sendAnswer hands a to the stream and applies it.
+func (h *harness) sendAnswer(t *testing.T, f *fakeAssistant, a Answer) {
 	t.Helper()
 	f.parts <- a
 	h.await(t, func() bool { return h.sum.answer.About == a.About && h.sum.answer.Thinking == a.Thinking })
+}
+
+// cancelled waits until a stream of f saw its context cancelled.
+func cancelled(t *testing.T, f *fakeAssistant) {
+	t.Helper()
+	select {
+	case <-f.ctxDone:
+	case <-time.After(testlimit.Scale() * 5 * time.Second):
+		t.Fatal("the stream was not cancelled")
+	}
 }
 
 func TestSummaryPanelStreams(t *testing.T) {
@@ -94,9 +107,8 @@ func TestSummaryPanelStreams(t *testing.T) {
 		t.Fatalf("queries: %v", f.queries)
 	}
 	q := f.queries[0]
-	if q.Document != h.page.Source || q.Heading != "Mapa" || !strings.HasPrefix(q.Section, "## Mapa\n") ||
-		strings.Contains(q.Section, "filler") || !strings.HasSuffix(h.path, q.Path) {
-		t.Errorf("query: heading %q, section %q…", q.Heading, q.Section[:min(len(q.Section), 30)])
+	if q.Document != h.page.Source || q.Path != h.path {
+		t.Errorf("query: path %q, document %d bytes", q.Path, len(q.Document))
 	}
 	if h.viewH() >= rows {
 		t.Errorf("the page keeps %d rows of %d with the panel open", h.viewH(), rows)
@@ -104,13 +116,17 @@ func TestSummaryPanelStreams(t *testing.T) {
 	if s := stripEscapes(h.screen()); !strings.Contains(s, "waiting for the local AI") {
 		t.Errorf("no waiting state:\n%s", s)
 	}
-	h.send(t, f, Answer{About: "the document", Thinking: true})
+	h.sendAnswer(t, f, Answer{About: "the document", Thinking: true})
+	if sec, heading := f.section[0], f.section[1]; heading != "Mapa" || !strings.HasPrefix(sec, "## Mapa\n") ||
+		strings.Contains(sec, "filler") {
+		t.Errorf("section: heading %q, source %q…", heading, sec[:min(len(sec), 30)])
+	}
 	if s := stripEscapes(h.screen()); !strings.Contains(s, "Summary of the document · thinking…") {
 		t.Errorf("no thinking state:\n%s", s)
 	}
-	h.send(t, f, Answer{About: "the document", Lines: lines(20)})
+	h.sendAnswer(t, f, Answer{About: "the document", Lines: numberedLines(20)})
 	s := stripEscapes(h.screen())
-	if !strings.Contains(s, "writing…") || !strings.Contains(s, "answer line a") || strings.Contains(s, "answer line t") {
+	if !strings.Contains(s, "writing…") || !strings.Contains(s, "answer line 1answer") || strings.Contains(s, "answer line 20") {
 		t.Errorf("the panel does not show the start of the answer:\n%s", s)
 	}
 
@@ -128,6 +144,8 @@ func TestSummaryPanelStreams(t *testing.T) {
 	top = h.top
 	h.keys("J", "J", "K")
 	h.handle(key{name: "mouse", btn: 65, y: h.viewH() + 1})
+	h.handle(key{name: "mouse", btn: 64, y: h.rows - 1}) // the wheel on the status bar scrolls the page
+	top -= 3
 	if h.sum.top != 4 || h.top != top {
 		t.Errorf("panel top %d, page top %d (was %d)", h.sum.top, h.top, top)
 	}
@@ -158,16 +176,13 @@ func TestSummaryCancelLeavesNothingRunning(t *testing.T) {
 	h, f := summaryHarness(t)
 	before := runtime.NumGoroutine()
 	h.keys("s")
-	h.send(t, f, Answer{About: "the document", Lines: lines(2)})
+	h.sendAnswer(t, f, Answer{About: "the document", Lines: numberedLines(2)})
 	h.keys("tab", "esc") // Esc closes the panel first, and keeps the selection
 	if h.sum != nil || h.sel < 0 {
 		t.Fatalf("after Esc: panel %v, selection %d", h.sum != nil, h.sel)
 	}
-	select {
-	case <-f.ctxDone:
-	case <-time.After(testlimit.Scale() * 5 * time.Second):
-		t.Fatal("Esc does not cancel the stream")
-	}
+	cancelled(t, f)
+	// the process-wide count: no test of this package runs in parallel
 	deadline := time.Now().Add(testlimit.Scale() * 5 * time.Second)
 	for runtime.NumGoroutine() > before && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
@@ -192,11 +207,12 @@ func TestSummaryClosesWithTheDocument(t *testing.T) {
 	if h.sum != nil {
 		t.Error("the panel stays open on another document")
 	}
-	<-f.ctxDone
+	cancelled(t, f)
 	h.keys("s", "backspace")
 	if h.sum != nil {
 		t.Error("the panel stays open going back")
 	}
+	cancelled(t, f)
 }
 
 func TestSummaryErrors(t *testing.T) {
@@ -218,14 +234,21 @@ func TestSummaryErrors(t *testing.T) {
 
 	// one that fails after writing keeps what was written
 	h.keys("s")
-	h.send(t, f, Answer{About: "the document", Lines: lines(1)})
+	h.sendAnswer(t, f, Answer{About: "the document", Lines: numberedLines(1)})
 	f.end <- errors.New("the answer reached its length limit")
 	h.await(t, func() bool { return h.sum.done })
-	if h.msg != "the answer reached its length limit" || !strings.Contains(stripEscapes(h.screen()), "answer line a") {
+	if h.msg != "the answer reached its length limit" || !strings.Contains(stripEscapes(h.screen()), "answer line 1") {
 		t.Errorf("msg %q, screen:\n%s", h.msg, stripEscapes(h.screen()))
 	}
 
-	h.keys("s")
+	// a stream that ends without an answer says so
+	h.keys("s", "s") // close the finished panel, open another
+	f.end <- nil
+	h.await(t, func() bool { return h.sum == nil })
+	if h.msg != "the local AI wrote no answer" {
+		t.Errorf("empty answer: msg %q", h.msg)
+	}
+
 	h.page.Source = ""
 	h.keys("s")
 	if h.sum != nil || !strings.Contains(h.msg, "no Markdown source") {
@@ -257,7 +280,16 @@ func TestSourceSection(t *testing.T) {
 			t.Errorf("section %d = %q, want %q", n, got, want)
 		}
 	}
-	if got := sourceSection("# Only", 0); got != "# Only" {
-		t.Errorf("a heading without a newline: %q", got)
+	for src, want := range map[string]string{
+		"# Only":                            "# Only",          // no newline
+		"---\ntitle: x\n---\n# A\n":         "# A\n",           // front matter is not a heading
+		"---\nno colon\n---\n# A\n":         "no colon\n---\n", // a rule after a setext text
+		"# A\n---\n# B\n":                   "# A\n---\n",      // "---" after a heading is a rule
+		"T\n===\n===\n# Next\n":             "T\n===\n===\n",
+		"---\r\nk: v\r\n...\r\nText\n===\n": "Text\n===\n",
+	} {
+		if got := sourceSection(src, 0); got != want {
+			t.Errorf("first section of %q = %q, want %q", src, got, want)
+		}
 	}
 }

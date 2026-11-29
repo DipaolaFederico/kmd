@@ -122,7 +122,7 @@ func lowerASCII(dst, src []byte) []byte {
 func scanDoc(d doc, data, hay, needle []byte, foldLines bool, limit int) []hit {
 	var hits []hit
 	var low []byte // the line lowered, for a non-ASCII query
-	var hs headingScanner
+	hs := newHeadingScanner(data)
 	heading := ""
 	section, nth := -1, 0
 	for ln, start := 1, 0; start < len(data) && len(hits) < limit; ln++ {
@@ -151,72 +151,6 @@ func scanDoc(d doc, data, hay, needle []byte, foldLines bool, limit int) []hit {
 	return hits
 }
 
-// headingScanner finds the headings of Markdown source line by line, as
-// the renderer sees them: ATX and setext headings outside fenced code, in
-// the order of Page.Headings.
-type headingScanner struct {
-	fence byte   // the fence of the code block the scan is in (0: none)
-	prev  []byte // the previous line, trimmed, if it can be a setext heading
-}
-
-// scanned is a heading found by headingScanner.
-type scanned struct {
-	text   []byte // raw, as in the source
-	level  int    // 1–6
-	setext bool   // underlined: the text is on the line before
-}
-
-// next reads the next line and reports whether it makes a heading: the
-// line itself (ATX) or the one before it, which it underlines (setext).
-func (s *headingScanner) next(line []byte) (h scanned, ok bool) {
-	t := bytes.TrimLeft(line, " ")
-	switch {
-	case len(line)-len(t) > 3: // indented code: nothing to track
-	case s.fence != 0:
-		if bytes.HasPrefix(t, []byte{s.fence, s.fence, s.fence}) {
-			s.fence = 0
-		}
-	case bytes.HasPrefix(t, []byte("```")) || bytes.HasPrefix(t, []byte("~~~")):
-		s.fence = t[0]
-	case len(t) > 0 && t[0] == '#':
-		h.text, h.level, ok = atxHeading(t)
-	case len(s.prev) > 0:
-		if h.level = setextLevel(t); h.level > 0 {
-			h.text, h.setext, ok = s.prev, true, true
-		}
-	}
-	s.prev = bytes.TrimSpace(line)
-	if s.fence != 0 {
-		s.prev = nil
-	}
-	return h, ok
-}
-
-// setextLevel is the level of the heading that t (indented at most 3
-// spaces) underlines: 1 for "===", 2 for "---", 0 when it is no underline.
-func setextLevel(t []byte) int {
-	switch t = bytes.TrimSpace(t); {
-	case allSame(t, '=', 1):
-		return 1
-	case allSame(t, '-', 2):
-		return 2
-	}
-	return 0
-}
-
-// allSame reports whether b is at least n bytes, all c (a setext underline).
-func allSame(b []byte, c byte, n int) bool {
-	if len(b) < n {
-		return false
-	}
-	for _, x := range b {
-		if x != c {
-			return false
-		}
-	}
-	return true
-}
-
 // lowerLine appends line lowered rune by rune (like strings.ToLower, which
 // the query was lowered with) to dst.
 func lowerLine(dst, line []byte) []byte {
@@ -226,23 +160,6 @@ func lowerLine(dst, line []byte) []byte {
 		line = line[n:]
 	}
 	return dst
-}
-
-// atxHeading returns the text and level of an ATX heading line
-// ("## Title ##").
-func atxHeading(t []byte) (text []byte, level int, ok bool) {
-	n := 0
-	for n < len(t) && t[n] == '#' {
-		n++
-	}
-	if n > 6 || n < len(t) && t[n] != ' ' && t[n] != '\t' {
-		return nil, 0, false
-	}
-	s := bytes.TrimSpace(t[n:])
-	if c := bytes.TrimRight(s, "#"); len(c) == 0 || bytes.HasSuffix(c, []byte(" ")) {
-		s = bytes.TrimSpace(c)
-	}
-	return s, n, true
 }
 
 // clipBytes sanitizes a line of a document, keeping at most maxHitText

@@ -33,8 +33,8 @@ var defaultLimits = limits{
 	header:  5 * time.Second,
 	idle:    60 * time.Second,
 	total:   180 * time.Second,
-	// 2048 tokens of answer and reasoning at ~420 bytes of event each is
-	// ~0.9 MB; 8 MiB leaves room for chattier servers.
+	// 3072 tokens of answer and reasoning at ~420 bytes of event each is
+	// ~1.3 MB; 8 MiB leaves room for chattier servers.
 	maxBytes: 8 << 20,
 	maxLine:  64 << 10,
 }

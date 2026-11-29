@@ -104,9 +104,11 @@ On the machine of #44 (Intel Core i9-13900K, CPU only, LFM3-VL-2B Q4_0),
 an 8.4 KiB document was summarised in 35 s (first reasoning after 6 s, the
 answer started at 27 s) and a 22.4 KiB one in 59 s (answer from 37 s);
 rendering the growing answer, which happens at most every 100 ms, took
-under 1 ms each time. The model's reasoning sometimes uses most of the
-2048 tokens of `max_tokens`, and the summary is then cut short, which the
-status bar says.
+under 1 ms each time. With `max_tokens` at 2048, the model's reasoning
+used most of it in two of four summaries, which came out cut short; at
+3072, six summaries of 1.1 to 22.4 KiB documents all ended on their own,
+after 628 to 1805 tokens, in 15 to 56 s. A summary that still reaches the
+limit is shown as far as it got, and the status bar says it was cut.
 
 ## Threat model
 
@@ -147,7 +149,7 @@ sometimes succeeds. These are the rules the coming pull requests implement
   |-------|-------|
   | Markdown sent (the section on screen, or the whole document when it fits) | 32 KiB after cleaning, cut at a line break; the model is told it was cut |
   | the question | 1 KiB |
-  | `max_tokens` (reasoning and answer) | 2048 |
+  | `max_tokens` (reasoning and answer) | 3072 |
   | connect | 5 s |
   | from sending the request to the end of the headers (or of an error response) | 5 s |
   | between two reads of the body | 60 s (llama.cpp pings every 30 s) |

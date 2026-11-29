@@ -223,7 +223,7 @@ func (c config) describe(eff map[string]string) string {
 	sort.Strings(keys)
 	var b strings.Builder
 	for _, k := range keys {
-		fmt.Fprintf(&b, "  %-12s %s\n", k, eff[k])
+		fmt.Fprintf(&b, "  %-*s %s\n", configKeyWidth, k, eff[k])
 	}
 	return b.String()
 }

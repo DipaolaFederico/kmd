@@ -21,6 +21,10 @@ func resolveAI(cfg config, env Env) aiSettings {
 	return aiSettings{}
 }
 
+// configKeyWidth is the width of kmd --config's key column: the longest
+// key it shows ("light-theme", "image-rows") and some room.
+const configKeyWidth = 12
+
 // describe adds nothing to kmd --config: the AI does not exist in this build.
 func (aiSettings) describe(map[string]string) {}
 

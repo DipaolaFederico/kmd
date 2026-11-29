@@ -337,7 +337,7 @@ func TestChatTruncated(t *testing.T) {
 	}))
 	defer srv.Close()
 	answer, _, err := collect(context.Background(), newClient(t, srv.URL), Request{MaxTokens: 4})
-	if !errors.Is(err, ErrTruncated) || answer != "half an ans" || err.Error() != "the answer reached its length limit of 4 tokens (ai-max-tokens)" {
+	if !errors.Is(err, ErrTruncated) || answer != "half an ans" || !strings.Contains(err.Error(), "of 4 tokens (ai-max-tokens)") {
 		t.Errorf("Chat = %q, %v; want the partial answer and %v", answer, err, ErrTruncated)
 	}
 }

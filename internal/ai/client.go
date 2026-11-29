@@ -76,9 +76,10 @@ func New(cfg Config) (*Client, error) {
 	return &Client{ep: ep, key: key, lim: defaultLimits.forTokens(tokens), maxTokens: tokens}, nil
 }
 
-// forTokens are l for answers of up to n tokens: past DefaultMaxTokens,
-// the time and the bytes an exchange may take grow in proportion, so that
-// a longer answer is not cut short on a machine that writes ~20 tokens/s.
+// forTokens returns l scaled for answers of up to n tokens: past
+// DefaultMaxTokens, the time and the bytes an exchange may take grow in
+// proportion, so that a longer answer is not cut short on a machine that
+// writes ~20 tokens/s.
 func (l limits) forTokens(n int) limits {
 	if n > DefaultMaxTokens {
 		l.total = l.total * time.Duration(n) / DefaultMaxTokens

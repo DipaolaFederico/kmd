@@ -35,8 +35,8 @@ const DefaultMaxTokens = 3072
 // above 16384, with the 32 KiB of a request (~9.5K tokens), the context of
 // 32768 tokens that --ai-setup gives the server would not hold the answer.
 const (
-	minMaxTokens = 256
-	maxMaxTokens = 16384
+	maxTokensMin = 256
+	maxTokensMax = 16384
 )
 
 // maxTokens is c.MaxTokens with its default, or an error out of range.
@@ -44,20 +44,11 @@ func (c Config) maxTokens() (int, error) {
 	switch n := c.MaxTokens; {
 	case n == 0:
 		return DefaultMaxTokens, nil
-	case n < minMaxTokens || n > maxMaxTokens:
-		return 0, fmt.Errorf("ai-max-tokens %d is out of range (%d to %d)", n, minMaxTokens, maxMaxTokens)
+	case n < maxTokensMin || n > maxTokensMax:
+		return 0, fmt.Errorf("ai-max-tokens %d is out of range (%d to %d)", n, maxTokensMin, maxTokensMax)
 	default:
 		return n, nil
 	}
-}
-
-// EffectiveMaxTokens is the max_tokens a Client of c sends, for kmd
-// --config; DefaultMaxTokens when c's is out of range, which New refuses.
-func (c Config) EffectiveMaxTokens() int {
-	if n, err := c.maxTokens(); err == nil {
-		return n
-	}
-	return DefaultMaxTokens
 }
 
 // fallbackURL is used without a per-user runtime directory for a socket.

@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os/exec"
@@ -31,12 +32,17 @@ func resolveAI(cfg config, env Env) aiSettings {
 	}
 }
 
-// describe adds the AI settings to kmd --config.
+// configKeyWidth is the width of kmd --config's key column: the longest
+// key it shows, ai-max-tokens.
+const configKeyWidth = len("ai-max-tokens")
+
+// describe adds the AI settings to kmd --config, as configured: a value
+// out of range shows as written, and the AI refuses it when used.
 func (a aiSettings) describe(eff map[string]string) {
 	eff["ai"] = onOff[a.on]
 	eff["ai-url"] = a.URL
 	eff["ai-key-file"] = firstNonEmpty(a.KeyFile, "(none)")
-	eff["ai-max-tokens"] = strconv.Itoa(a.EffectiveMaxTokens())
+	eff["ai-max-tokens"] = strconv.Itoa(cmp.Or(a.MaxTokens, ai.DefaultMaxTokens))
 }
 
 // aiFlags are the command-line flags of the experimental AI. They exist

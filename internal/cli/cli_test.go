@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"github.com/DipaolaFederico/kmd/internal/testlimit"
 	"os"
 	"path/filepath"
@@ -329,6 +330,9 @@ func TestTerminalBehaviour(t *testing.T) {
 	}
 }
 
+// setting is a line of kmd --config, without its indent.
+func setting(key, value string) string { return fmt.Sprintf("%-*s %s", configKeyWidth, key, value) }
+
 func TestConfigFile(t *testing.T) {
 	home := t.TempDir()
 	cfgDir := filepath.Join(home, ".config", "kmd")
@@ -357,7 +361,7 @@ func TestConfigFile(t *testing.T) {
 		t.Errorf("config not applied: %q", r.out)
 	}
 	r = run(t, withHome(nil), "--config")
-	for _, s := range []string{"theme        nord", "math         off", "pager        (disabled)", "# dark-theme"} {
+	for _, s := range []string{setting("theme", "nord"), setting("math", "off"), setting("pager", "(disabled)"), "# dark-theme"} {
 		if !strings.Contains(r.out, s) {
 			t.Errorf("--config missing %q:\n%s", s, r.out)
 		}
@@ -370,7 +374,7 @@ func TestConfigFile(t *testing.T) {
 	if !strings.Contains(r.out, "▸ nord") || !strings.Contains(r.out, "Your themes") {
 		t.Errorf("list-themes pretty: %q", r.out)
 	}
-	if r := run(t, withHome(map[string]string{"KMD_THEME": "mine"}), "--config"); !strings.Contains(r.out, "theme        mine") {
+	if r := run(t, withHome(map[string]string{"KMD_THEME": "mine"}), "--config"); !strings.Contains(r.out, setting("theme", "mine")) {
 		t.Errorf("KMD_THEME ignored: %s", r.out)
 	}
 	// auto theme uses COLORFGBG
@@ -611,7 +615,7 @@ func TestBuiltinViewer(t *testing.T) {
 		t.Error("KMD_PAGER pager not used")
 	}
 	r = run(t, nil, "--config")
-	if !strings.Contains(r.out, "pager        builtin") || !strings.Contains(r.out, "mouse        on") {
+	if !strings.Contains(r.out, setting("pager", "builtin")) || !strings.Contains(r.out, setting("mouse", "on")) {
 		t.Errorf("--config: %s", r.out)
 	}
 	if _, err := loadConfig(writeConfig(t, "mouse = maybe\n")); err == nil {
@@ -695,7 +699,7 @@ func TestViewAlwaysAndFollow(t *testing.T) {
 	if run(t, tty(cfgHome), "-P", short); got != nil {
 		t.Error("-P must win over view = always")
 	}
-	if r := run(t, tty(cfgHome), "--config"); !strings.Contains(r.out, "view         always") {
+	if r := run(t, tty(cfgHome), "--config"); !strings.Contains(r.out, setting("view", "always")) {
 		t.Errorf("--config view: %s", r.out)
 	}
 	if _, err := loadConfig(writeConfig(t, "view = sometimes\n")); err == nil {
@@ -1225,8 +1229,8 @@ func TestAutoThemeBackground(t *testing.T) {
 		{"COLORFGBG wins", terminal(false, true, map[string]string{"COLORFGBG": "0;15"}), nil, 0, "tokyo-night-day (auto: COLORFGBG)"},
 		{"COLORFGBG dark", terminal(true, true, map[string]string{"COLORFGBG": "15;0"}), nil, 0, "tokyo-night (auto: COLORFGBG)"},
 		{"COLORFGBG unusable", terminal(true, true, map[string]string{"COLORFGBG": "default;default"}), nil, 1, "tokyo-night-day (auto: terminal background"},
-		{"theme chosen", terminal(true, true, nil), []string{"-t", "nord"}, 0, "theme        nord\n"},
-		{"KMD_THEME", terminal(true, true, map[string]string{"KMD_THEME": "dracula"}), nil, 0, "theme        dracula\n"},
+		{"theme chosen", terminal(true, true, nil), []string{"-t", "nord"}, 0, setting("theme", "nord") + "\n"},
+		{"KMD_THEME", terminal(true, true, map[string]string{"KMD_THEME": "dracula"}), nil, 0, setting("theme", "dracula") + "\n"},
 		{"color never", terminal(true, true, nil), []string{"-c", "never"}, 0, notAsked},
 		{"NO_COLOR", terminal(true, true, map[string]string{"NO_COLOR": "1"}), nil, 0, notAsked},
 		{"TERM dumb", terminal(true, true, map[string]string{"TERM": "dumb"}), []string{"-c", "always"}, 0, notAsked},

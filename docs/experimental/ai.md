@@ -14,8 +14,9 @@ talks to it. The plan is tracked in the GitHub issues labelled
 
 The build tag, the configuration keys, the CI job, the client in
 `internal/ai`, the prompts, the rendering of answers, `--ai-setup`,
-`--ai-check` and the summary in the viewer (`s`) exist. Questions (#50)
-and image descriptions (#51) do not yet.
+`--ai-check`, the summary in the viewer (`s`) and questions in the viewer
+(`a`) exist. Image descriptions (#51) and `--summary`/`--ask` (#52) do
+not yet.
 
 ## Building
 
@@ -93,13 +94,21 @@ request carries, of the section at the top of the screen (its heading with
 everything under it); above the first heading, the document's first
 32 KiB. The panel's title says which, and says "thinking…" while the model
 reasons before it writes. The page above keeps scrolling and its links keep
-working; `J` and `K` (or the wheel over the panel) scroll the summary;
+working; `J` and `K` (or the wheel over the panel) scroll it;
 `Esc` or `s` cancels the request and closes the panel, as does opening
 another document, and `s` again asks anew (the server's prompt cache makes
-a second request about the same text start sooner). Errors, an empty
-answer and `ai = off` show in the status bar. The summary is made from the
-Markdown source the page was rendered from, so it is not available for a
-`--section`.
+a second request about the same text start sooner).
+
+`a` opens a prompt in the status bar, like `/`, for a question of up to
+256 characters; `Enter` sends it, about the same text a summary would be
+about, and the answer streams into the same panel, in place of what it
+held; `Esc` closes the prompt and sends nothing. Each question is asked on
+its own: the model does not see earlier questions or answers. `s` over an
+answer asks for the summary instead.
+
+Errors, an empty answer and `ai = off` show in the status bar. Summaries
+and answers are made from the Markdown source the page was rendered from,
+so they are not available for a `--section`.
 
 Measured for #49 on the machine of #44 (Intel Core i9-13900K, NVIDIA RTX
 3060 12 GB), with `max_tokens` at 3072, the same six summaries of 1.1 to 22.4 KiB
@@ -116,6 +125,14 @@ times faster; `llama serve` puts the whole model on the GPU by itself
 With Vulkan, the first request after the server started read its prompt
 at only 350 tokens/s (a 9.9 KiB document took 16 s) and part of the
 attention ran on the CPU; CUDA had neither.
+
+Questions and summaries about the same text send the same request up to
+the task, so the server reads the document once: measured for #50 with
+the CUDA build, the first event of a question about a 22.4 KiB document
+(CONTRIBUTING.md) arrived after 769 ms, and that of a second question
+after 82 ms (414 ms and 74 ms for 10.7 KiB); a question after the
+summary of the same text started as fast. The wait for the answer itself
+is the model's reasoning, which a cache cannot shorten.
 
 Most of the wait is the model's reasoning before it writes the answer.
 Rendering the growing answer, which happens at most every 100 ms, took

@@ -25,7 +25,7 @@ func (m *model) draw(b *strings.Builder) {
 		m.drawPicker(b)
 	} else {
 		m.drawPage(b)
-		m.drawSummary(b)
+		m.drawPanel(b)
 	}
 	m.status(b)
 	if m.outline {
@@ -158,8 +158,8 @@ func (m *model) status(b *strings.Builder) {
 	moveTo(b, m.rows-1, 0)
 	left, right := "", ""
 	switch {
-	case m.prompt:
-		left = "/" + string(m.input)
+	case m.prompt != "":
+		left = m.prompt + string(m.input)
 	case m.picking && m.msg != "":
 		left = m.msg
 	case m.picking:
@@ -200,7 +200,7 @@ func (m *model) status(b *strings.Builder) {
 	left = " " + clip(left, max(m.cols-styled.Width(right)-2, 4))
 	pad := max(m.cols-styled.Width(left)-styled.Width(right), 0)
 	b.WriteString(m.opt.Bar + left + strings.Repeat(" ", pad) + right + reset)
-	if m.prompt || m.picking && m.msg == "" {
+	if m.prompt != "" || m.picking && m.msg == "" {
 		moveTo(b, m.rows-1, styled.Width(left))
 		b.WriteString("\x1b[?25h")
 	} else {

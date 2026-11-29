@@ -99,10 +99,18 @@ type Options struct {
 	// screen is a document ("" = none); a folder page lists itself.
 	Root string
 
-	// Assistant, when set, summarises the page on screen (s). It exists
-	// only in builds with the experimental AI (-tags kmdai).
+	// Assistant, when set, summarises the page on screen (s) and answers
+	// questions about it (a). It exists only in builds with the
+	// experimental AI (-tags kmdai).
 	Assistant Assistant
 }
+
+// The prompts typed into the status bar.
+const (
+	searchPrompt = "/"
+	askPrompt    = "Ask: "
+	maxSearch    = 200 // characters of a search; maxQuestion caps a question
+)
 
 // entry is a history position.
 type entry struct {
@@ -127,7 +135,7 @@ type model struct {
 
 	msg     string // one-shot status message
 	help    bool
-	prompt  bool
+	prompt  string // the open prompt's label (searchPrompt, askPrompt), "" = none
 	input   []rune
 	query   string
 	matches []match
@@ -151,7 +159,7 @@ type model struct {
 	picking bool              // the picker is on screen
 	bg      chan func(*model) // results of background work, applied by the loop
 
-	sum *summary // the summary panel (s), nil when closed
+	panel *panel // the assistant's panel (s, a), nil when closed
 
 	// watched file and its last seen state (Watch)
 	watched string
@@ -271,7 +279,7 @@ func (m *model) setPage(p *Page) {
 }
 
 // viewH is the number of rows the page has: the screen but the status bar
-// and the summary panel.
+// and the assistant's panel.
 func (m *model) viewH() int { return max(m.rows-1-m.panelRows(), 1) }
 
 func (m *model) maxTop() int { return max(len(m.page.Lines)-m.viewH(), 0) }
@@ -360,7 +368,7 @@ func (m *model) load(path string) error {
 	}
 	m.hist = append(m.hist, entry{path: m.path, top: m.top, sel: m.sel, pick: m.pickedRoot()})
 	m.path = path
-	m.closeSummary() // it was about the document left
+	m.closePanel() // it was about the document left
 	m.setPage(p)
 	return nil
 }
@@ -384,7 +392,7 @@ func (m *model) goBack(i int) {
 			m.msg = errText(err)
 			return
 		}
-		m.closeSummary()
+		m.closePanel()
 		m.setPage(p)
 		m.path = e.path
 	}

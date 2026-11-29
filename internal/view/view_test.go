@@ -192,6 +192,13 @@ func (h *harness) keys(ks ...string) {
 	}
 }
 
+// typeText types s into the viewer, one key per character.
+func (h *harness) typeText(s string) {
+	for _, r := range s {
+		h.handle(key{name: "char", r: r})
+	}
+}
+
 func (h *harness) selHref() string {
 	if h.sel < 0 {
 		return ""
@@ -519,11 +526,11 @@ func TestSearch(t *testing.T) {
 		t.Errorf("n without matches: %q", h.msg)
 	}
 	h.keys("/", "a", "ctrl-u", "b", "esc")
-	if h.prompt || h.query != "zzq" {
+	if h.prompt != "" || h.query != "zzq" {
 		t.Error("esc in prompt")
 	}
 	h.keys("/", "backspace")
-	if h.prompt {
+	if h.prompt != "" {
 		t.Error("backspace on empty prompt")
 	}
 	h.keys("/", "enter")

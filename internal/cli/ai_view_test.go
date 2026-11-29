@@ -102,10 +102,10 @@ func viewerOptions(t *testing.T, body string, args ...string) view.Options {
 	return got
 }
 
-// collect runs a summary of q to the end and returns the answers it gave.
+// collect runs q (a summary, or a question) to the end and returns the answers it gave.
 func collect(t *testing.T, ctx context.Context, a view.Assistant, q view.Query) ([]view.Answer, error) {
 	t.Helper()
-	run, err := a.Summary(q)
+	run, err := a.Ask(q)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,6 +141,32 @@ func TestAIViewerSummary(t *testing.T) {
 	}
 }
 
+// A question goes after the same document as the summary, so that the
+// server's prompt cache can reuse what it read for one in the other.
+func TestAIViewerQuestion(t *testing.T) {
+	srv := newFakeServer(t, func(w *bufio.Writer) {
+		event(w, `{"content":"Two."}`)
+		_, _ = w.WriteString("data: [DONE]\n\n")
+	})
+	doc := writeFile(t, "doc.md", "# Pets\n\nCats and dogs.\n")
+	opt := viewerOptions(t, "ai = on\nai-url = "+srv.url+"\n", doc)
+	q := view.Query{Path: doc, Document: opt.First.Source}
+	if _, err := collect(t, context.Background(), opt.Assistant, q); err != nil {
+		t.Fatal(err)
+	}
+	summary := srv.nextPrompt(t)
+	q.Question = "How many pets?"
+	got, err := collect(t, context.Background(), opt.Assistant, q)
+	if err != nil || got[0].About != "the document" {
+		t.Fatalf("answers %+v, err %v", got, err)
+	}
+	question := srv.nextPrompt(t)
+	prefix := summary[:strings.Index(summary, "</document>")]
+	if !strings.HasPrefix(question, prefix) || !strings.Contains(question, "How many pets?") {
+		t.Errorf("summary prompt:\n%s\nquestion prompt:\n%s", summary, question)
+	}
+}
+
 func TestAIViewerSummaryOfASection(t *testing.T) {
 	srv := newFakeServer(t, func(w *bufio.Writer) { _, _ = w.WriteString("data: [DONE]\n\n") })
 	doc := writeFile(t, "doc.md", "# Big\n")
@@ -169,7 +195,7 @@ func TestAIViewerSummaryCancel(t *testing.T) {
 	opt := viewerOptions(t, "ai = on\nai-url = "+srv.url+"\n", doc)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	run, err := opt.Assistant.Summary(view.Query{Document: "# Doc\n"})
+	run, err := opt.Assistant.Ask(view.Query{Document: "# Doc\n"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,9 +230,9 @@ func TestAIViewerOff(t *testing.T) {
 		"ai = on\nai-url = http://example.com\n": `ai-url "http://example.com"`,
 	} {
 		opt := viewerOptions(t, body, doc)
-		_, err := opt.Assistant.Summary(view.Query{Document: "# Doc\n"})
+		_, err := opt.Assistant.Ask(view.Query{Document: "# Doc\n"})
 		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%q: Summary error %v, want %q", body, err, want)
+			t.Errorf("%q: Ask error %v, want %q", body, err, want)
 		}
 	}
 }

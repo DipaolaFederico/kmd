@@ -131,6 +131,7 @@ complete -o filenames -F _kmd kmd
 const zshCompletion = `#compdef kmd
 # zsh completion for kmd
 _kmd_themes() { local -a t; t=(${(f)"$(kmd --list-themes --color=never 2>/dev/null)"}); _describe theme t }
+_kmd_set() { compadd -S '' -- @SET@ }
 _arguments -s \
   '(-w --width)'{-w,--width}'[render width]:columns:' \
   '(-t --theme)'{-t,--theme}'[color theme]:theme:_kmd_themes' \
@@ -153,7 +154,7 @@ _arguments -s \
   '--list-themes[list themes]' \
   '--theme-template[print editable theme]:theme:_kmd_themes' \
   '--config[show configuration]' \
-  '*--set[write a setting to the config file]:key=value:(@SET@)' \
+  '*--set[write a setting to the config file]:key=value:_kmd_set' \
   '*--unset[remove a setting from the config file]:key:(@KEYS@)' \
   '--completion[print completion script]:shell:(bash zsh fish)' \
   '(-v --version)'{-v,--version}'[print version]' \
@@ -192,9 +193,12 @@ complete -c kmd -s h -l help -d 'Show help'
 `
 
 func completion(env Env, shell string) int {
-	// the keys of --unset, and of --set followed by "=", from configKeys
-	keys := strings.Join(configKeys, " ")
-	fill := strings.NewReplacer("@KEYS@", keys, "@SET@", strings.ReplaceAll(keys, " ", "= ")+"=")
+	// the words completed after --unset (the keys) and --set ("key=")
+	setWords := make([]string, len(configKeys))
+	for i, k := range configKeys {
+		setWords[i] = k + "="
+	}
+	fill := strings.NewReplacer("@KEYS@", strings.Join(configKeys, " "), "@SET@", strings.Join(setWords, " "))
 	switch shell {
 	case "bash":
 		_, _ = fill.WriteString(env.Stdout, bashCompletion)

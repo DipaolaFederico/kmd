@@ -95,7 +95,7 @@ func loadConfig(path string) (config, error) {
 	if path == "" {
 		return config{}, nil
 	}
-	data, err := readLimited(path)
+	data, err := readConfigText(path)
 	if os.IsNotExist(err) {
 		return config{path: path}, nil
 	}
@@ -105,19 +105,22 @@ func loadConfig(path string) (config, error) {
 	return parseConfig(path, string(data))
 }
 
-// readLimited reads the config file at path, of at most 64 KiB.
-func readLimited(path string) ([]byte, error) {
+// maxConfigFile bounds the config file kmd reads (and --set writes).
+const maxConfigFile = 64 << 10
+
+// readConfigText reads the config file at path, of at most maxConfigFile.
+func readConfigText(path string) ([]byte, error) {
 	// #nosec G304 -- the config path comes from the user's environment.
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, 64<<10+1))
+	data, err := io.ReadAll(io.LimitReader(f, maxConfigFile+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > 64<<10 {
+	if len(data) > maxConfigFile {
 		return nil, fmt.Errorf("%s: config file too large", path)
 	}
 	return data, nil

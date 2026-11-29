@@ -259,11 +259,23 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	return o, o.checkModes()
 }
 
+// editFlags counts --set and --unset among the flags given: the others
+// are not used with them, and would be ignored.
+func (o options) editFlags() int {
+	n := 0
+	for _, f := range []string{"set", "unset"} {
+		if o.explicitFlag[f] {
+			n++
+		}
+	}
+	return n
+}
+
 // checkModes rejects modes used with files or flags they do not support.
 func (o options) checkModes() error {
 	switch {
-	case len(o.edits) > 0 && len(o.files) > 0:
-		return errors.New("--set and --unset change the config file: give them no file")
+	case len(o.edits) > 0 && (len(o.files) > 0 || len(o.explicitFlag) > o.editFlags()):
+		return errors.New("--set and --unset take no file and no other option")
 	case o.follow && len(o.files) != 1:
 		return errors.New("--follow needs exactly one file")
 	case o.slides && (len(o.files) > 1 || o.toc):

@@ -161,9 +161,9 @@ Show the configuration file location, the effective settings and a template.
 .TP
 .B \-\-set " " \fIKEY\fB=\fIVALUE\fR
 Write a setting to the configuration file, creating it if needed: the key's
-line is replaced, or added at the end, and the rest of the file, comments
-included, is kept. The new file is checked first, so a value kmd would refuse
-is never written. Repeatable, e.g.
+first line is replaced (its later ones are removed), or one is added at the
+end, and the rest of the file, comments included, is kept. Each value is
+checked first, so a value kmd would refuse is never written. Repeatable, e.g.
 \fBkmd \-\-set theme=nord \-\-set pager=\fR (an empty value disables the pager).
 .TP
 .B \-\-unset " " \fIKEY\fR

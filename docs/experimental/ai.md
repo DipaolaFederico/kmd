@@ -101,14 +101,14 @@ Markdown source the page was rendered from, so it is not available for a
 `--section`.
 
 On the machine of #44 (Intel Core i9-13900K, CPU only, LFM3-VL-2B Q4_0),
-an 8.4 KiB document was summarised in 35 s (first reasoning after 6 s, the
-answer started at 27 s) and a 22.4 KiB one in 59 s (answer from 37 s);
-rendering the growing answer, which happens at most every 100 ms, took
-under 1 ms each time. With `max_tokens` at 2048, the model's reasoning
-used most of it in two of four summaries, which came out cut short; at
-3072, six summaries of 1.1 to 22.4 KiB documents all ended on their own,
-after 628 to 1805 tokens, in 15 to 56 s. A summary that still reaches the
-limit is shown as far as it got, and the status bar says it was cut.
+with `max_tokens` at 3072, six summaries of 1.1 to 22.4 KiB documents all
+ended on their own, after 628 to 1805 tokens, in 15 to 56 s; the answer
+started after 11 to 38 s of reasoning. Rendering the growing answer,
+which happens at most every 100 ms, took under 1 ms each time. At 2048,
+the reasoning reached the limit in two of four summaries, which were cut
+short. A summary that still reaches the limit, or the 180 s a request may
+take (a full 3072-token answer needs about 20 tokens/s), is shown as far
+as it got, and the status bar says so.
 
 ## Threat model
 

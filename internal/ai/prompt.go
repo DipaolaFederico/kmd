@@ -17,9 +17,10 @@ const (
 	// viewer or a command-line argument keeps short anyway.
 	maxQuestion = 1 << 10
 	// answerTokens is max_tokens: reasoning plus answer reached 1,388
-	// tokens in #44, and went past 2048 in two of four summaries in the
-	// viewer (#49), which cut them short. At the ~35–45 tokens/s of the
-	// machine of #44, 3072 still ends well within limits.total.
+	// tokens in #44, and reached 2048 in two of four summaries in the
+	// viewer (#49), which were cut short. At the slowest rate seen on the
+	// machine of #44 (~32 tokens/s end to end), 3072 take ~100 s, within
+	// limits.total; below ~20 tokens/s a full answer would not fit in it.
 	answerTokens = 3072
 )
 

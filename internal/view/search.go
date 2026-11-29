@@ -122,9 +122,9 @@ func lowerASCII(dst, src []byte) []byte {
 func scanDoc(d doc, data, hay, needle []byte, foldLines bool, limit int) []hit {
 	var hits []hit
 	var low []byte // the line lowered, for a non-ASCII query
-	heading, prev := "", []byte(nil)
+	hs := newHeadingScanner(data)
+	heading := ""
 	section, nth := -1, 0
-	fence := byte(0)
 	for ln, start := 1, 0; start < len(data) && len(hits) < limit; ln++ {
 		end := bytes.IndexByte(data[start:], '\n')
 		if end < 0 {
@@ -133,26 +133,8 @@ func scanDoc(d doc, data, hay, needle []byte, foldLines bool, limit int) []hit {
 			end += start
 		}
 		line := data[start:end]
-		t := bytes.TrimLeft(line, " ")
-		isHeading := false
-		switch {
-		case len(line)-len(t) > 3: // indented code: nothing to track
-		case fence != 0:
-			if bytes.HasPrefix(t, []byte{fence, fence, fence}) {
-				fence = 0
-			}
-		case bytes.HasPrefix(t, []byte("```")) || bytes.HasPrefix(t, []byte("~~~")):
-			fence = t[0]
-		case len(t) > 0 && t[0] == '#':
-			var h string
-			if h, isHeading = atxHeading(t); isHeading {
-				heading = h
-			}
-		case len(prev) > 0 && setextUnderline(t):
-			heading, isHeading = clipBytes(prev), true
-		}
-		if isHeading {
-			section, nth = section+1, 0
+		if h, ok := hs.next(line); ok {
+			heading, section, nth = clipBytes(h.text), section+1, 0
 		}
 		h := hay[start:end]
 		if foldLines {
@@ -164,33 +146,9 @@ func scanDoc(d doc, data, hay, needle []byte, foldLines bool, limit int) []hit {
 				section: section, nth: nth})
 			nth++
 		}
-		prev = bytes.TrimSpace(line)
-		if fence != 0 {
-			prev = nil
-		}
 		start = end + 1
 	}
 	return hits
-}
-
-// setextUnderline reports whether t (indented at most 3 spaces) underlines
-// the previous line as a heading: "===" (level 1) or "---" (level 2).
-func setextUnderline(t []byte) bool {
-	t = bytes.TrimSpace(t)
-	return allSame(t, '=', 1) || allSame(t, '-', 2)
-}
-
-// allSame reports whether b is at least n bytes, all c (a setext underline).
-func allSame(b []byte, c byte, n int) bool {
-	if len(b) < n {
-		return false
-	}
-	for _, x := range b {
-		if x != c {
-			return false
-		}
-	}
-	return true
 }
 
 // lowerLine appends line lowered rune by rune (like strings.ToLower, which
@@ -202,22 +160,6 @@ func lowerLine(dst, line []byte) []byte {
 		line = line[n:]
 	}
 	return dst
-}
-
-// atxHeading returns the text of an ATX heading line ("## Title ##").
-func atxHeading(t []byte) (string, bool) {
-	n := 0
-	for n < len(t) && t[n] == '#' {
-		n++
-	}
-	if n > 6 || n < len(t) && t[n] != ' ' && t[n] != '\t' {
-		return "", false
-	}
-	s := strings.TrimSpace(string(t[n:]))
-	if c := strings.TrimRight(s, "#"); c == "" || strings.HasSuffix(c, " ") {
-		s = strings.TrimSpace(c)
-	}
-	return clipBytes([]byte(s)), true
 }
 
 // clipBytes sanitizes a line of a document, keeping at most maxHitText

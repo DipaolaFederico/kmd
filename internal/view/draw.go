@@ -25,6 +25,7 @@ func (m *model) draw(b *strings.Builder) {
 		m.drawPicker(b)
 	} else {
 		m.drawPage(b)
+		m.drawSummary(b)
 	}
 	m.status(b)
 	if m.outline {

@@ -216,10 +216,10 @@ func TestSearchDocs(t *testing.T) {
 	if c := clipBytes([]byte(long)); len(c) > maxHitText || !strings.HasPrefix(long, c) {
 		t.Errorf("clip: %d bytes", len(c))
 	}
-	if h, ok := atxHeading([]byte("## A # B ##")); !ok || h != "A # B" {
-		t.Errorf("closing sequence: %q", h)
+	if h, n, ok := atxHeading([]byte("## A # B ##")); !ok || string(h) != "A # B" || n != 2 {
+		t.Errorf("closing sequence: %q, level %d", h, n)
 	}
-	if h, _ := atxHeading([]byte("# C#")); h != "C#" {
+	if h, _, _ := atxHeading([]byte("# C#")); string(h) != "C#" {
 		t.Errorf("no closing sequence: %q", h)
 	}
 }

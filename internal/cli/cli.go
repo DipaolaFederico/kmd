@@ -629,6 +629,10 @@ type output struct {
 	anchors  map[string]int // with s.opts.Navigate
 	headings []render.Heading
 	blocks   []render.CodeBlock
+	// source is the Markdown rendered, with Navigate and no --section
+	// (view.Page.Source); several documents get the titles they are
+	// rendered with, so that its headings are the page's
+	source string
 }
 
 func renderFiles(env Env, o options, s settings, in *sources) output {
@@ -640,12 +644,16 @@ func renderFiles(env Env, o options, s settings, in *sources) output {
 	var htmlParts []string
 	title := ""
 	lines := 0 // lines written so far (offset of the next document's links)
+	var sources []docSource
 	for _, name := range o.files {
-		doc, base, err := loadDoc(env, name, o.section, s, in)
+		doc, base, src, err := loadDoc(env, name, o.section, s, in)
 		if err != nil {
 			printErr(env.Stderr, err)
 			res.code = 1
 			continue
+		}
+		if s.opts.Navigate && o.section == "" {
+			sources = append(sources, docSource{name, src})
 		}
 		opts := s.docOptions(name, base)
 		switch {
@@ -679,7 +687,28 @@ func renderFiles(env Env, o options, s settings, in *sources) output {
 		return res
 	}
 	res.text = out.String()
+	res.source = joinSources(sources, len(o.files) > 1)
 	return res
+}
+
+// docSource is the Markdown of one document of a page.
+type docSource struct{ name, src string }
+
+// joinSources is the source of a page made of docs: with titles, each
+// the heading renderFiles writes before a document when there are several.
+func joinSources(docs []docSource, titled bool) string {
+	if len(docs) == 1 && !titled {
+		return docs[0].src
+	}
+	var b strings.Builder
+	for _, d := range docs {
+		b.WriteString("# ")
+		b.WriteString(fileTitle(d.name)) // as renderFiles titles it
+		b.WriteString("\n\n")
+		b.WriteString(d.src)
+		b.WriteString("\n\n")
+	}
+	return b.String()
 }
 
 // htmlOptions are the options of the HTML export of one document (or one
@@ -721,22 +750,28 @@ func (res *output) addNav(r render.Result, offset int) {
 
 // loadDoc reads and parses a document (a file, a folder listing or stdin,
 // "-") and keeps only the section named sec, if any. base is the directory
-// its relative links resolve against.
-func loadDoc(env Env, name, sec string, s settings, in *sources) (doc *md.Node, base string, err error) {
+// its relative links resolve against, src its source.
+func loadDoc(env Env, name, sec string, s settings, in *sources) (doc *md.Node, base, src string, err error) {
 	src, folder, err := in.read(name, env.Stdin)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	if doc, err = sectionOf(md.Parse(src, s.mdOpt), name, sec); err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
+	return doc, docBase(name, folder), src, nil
+}
+
+// docBase is the directory the relative links of the document name resolve
+// against: the folder itself for a folder listing, none for stdin.
+func docBase(name string, folder bool) string {
 	switch {
 	case folder:
-		base = name
+		return name
 	case name != "-":
-		base = filepath.Dir(name)
+		return filepath.Dir(name)
 	}
-	return doc, base, nil
+	return ""
 }
 
 // present runs a presentation (--slides) or its notes window (--notes) and
@@ -906,7 +941,18 @@ func pageOf(res output) *view.Page {
 		Anchors:  res.anchors,
 		Headings: res.headings,
 		Code:     res.blocks,
+		Source:   res.source,
 	}
+}
+
+// pageOptions are the options that render the viewer's page at path: the
+// documents kmd started with (path "" or start, with its --section), or the
+// document a link or the picker opened.
+func pageOptions(o options, start, path string) options {
+	if path == "" || path == start {
+		return options{files: o.files, section: o.section}
+	}
+	return options{files: []string{path}}
 }
 
 // runViewer opens the viewer; first (rendered for a terminal firstCols
@@ -918,12 +964,7 @@ func runViewer(env Env, o options, s settings, in *sources, watch bool, first *v
 	}
 	load := func(path string, cols int) (*view.Page, error) {
 		s := viewerSettings(s, max(cols, 1))
-		lo := options{files: o.files}
-		if path == "" || path == start {
-			lo.section = o.section // the document kmd started with
-		} else {
-			lo.files = []string{path}
-		}
+		lo := pageOptions(o, start, path)
 		var errs strings.Builder
 		quiet := env
 		quiet.Stderr = &errs // errors go to the status bar, not the screen

@@ -759,13 +759,19 @@ func loadDoc(env Env, name, sec string, s settings, in *sources) (doc *md.Node, 
 	if doc, err = sectionOf(md.Parse(src, s.mdOpt), name, sec); err != nil {
 		return nil, "", "", err
 	}
+	return doc, docBase(name, folder), src, nil
+}
+
+// docBase is the directory the relative links of the document name resolve
+// against: the folder itself for a folder listing, none for stdin.
+func docBase(name string, folder bool) string {
 	switch {
 	case folder:
-		base = name
+		return name
 	case name != "-":
-		base = filepath.Dir(name)
+		return filepath.Dir(name)
 	}
-	return doc, base, src, nil
+	return ""
 }
 
 // present runs a presentation (--slides) or its notes window (--notes) and

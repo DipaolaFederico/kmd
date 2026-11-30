@@ -839,36 +839,34 @@ func sectionOf(doc *md.Node, name, sec string) (*md.Node, error) {
 // section extracts the section under the heading named q (see
 // sectionHeading).
 func section(doc *md.Node, q string) *md.Node {
-	h, _ := sectionHeading(doc, q)
+	h := sectionHeading(doc, q)
 	if h == nil {
 		return nil
 	}
 	return md.Section(doc, func(c *md.Node) bool { return c == h })
 }
 
-// sectionHeading returns the top-level heading of doc named q, and how many
-// top-level headings come before it: the heading whose anchor is q (with or
-// without '#'), else the first heading whose text contains q, ignoring
-// case. It returns nil when none is.
-func sectionHeading(doc *md.Node, q string) (*md.Node, int) {
+// sectionHeading returns the top-level heading of doc named q, leaving doc
+// as it is: the heading whose anchor is q (with or without '#'), else the
+// first heading whose text contains q, ignoring case. It returns nil when
+// none is.
+func sectionHeading(doc *md.Node, q string) *md.Node {
 	slug := render.Slug(strings.TrimPrefix(q, "#"))
 	lq := strings.ToLower(strings.TrimSpace(q))
 	var byText *md.Node
-	at, n := -1, 0
 	for c := doc.FirstChild; c != nil; c = c.Next {
 		if c.Type != md.Heading {
 			continue
 		}
 		text := md.PlainText(c)
 		if render.Slug(text) == slug {
-			return c, n
+			return c
 		}
 		if byText == nil && lq != "" && strings.Contains(strings.ToLower(text), lq) {
-			byText, at = c, n
+			byText = c
 		}
-		n++
 	}
-	return byText, at
+	return byText
 }
 
 func displayName(name string) string {

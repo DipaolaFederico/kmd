@@ -12,7 +12,6 @@ import (
 	"github.com/DipaolaFederico/kmd/internal/ai"
 	"github.com/DipaolaFederico/kmd/internal/md"
 	"github.com/DipaolaFederico/kmd/internal/render"
-	"github.com/DipaolaFederico/kmd/internal/view"
 )
 
 // errAnswerModes: --summary and --ask print an answer about a document, so
@@ -23,8 +22,8 @@ var errAnswerModes = errors.New("--summary and --ask print an answer: they canno
 // question about it (--ask), rendered as Markdown, for scripts: the
 // document is a file or standard input, or only its --section, sent whole
 // when it fits in a request and cut short otherwise, as in the viewer. It
-// returns the exit
-// status that docs/experimental/ai.md ("From the command line") lists.
+// returns the exit status that docs/experimental/ai.md ("From the command
+// line") lists.
 func answer(env Env, o options, s settings) int {
 	name, err := answerInput(env, o)
 	if err != nil {
@@ -40,7 +39,7 @@ func answer(env Env, o options, s settings) int {
 		printErr(env.Stderr, err)
 		return 2
 	}
-	name, src, folder, err := answerSource(env, o.section, s, name)
+	name, src, about, err := answerSource(env, s, name, o.section)
 	if err != nil {
 		printErr(env.Stderr, err)
 		return 1
@@ -53,10 +52,6 @@ func answer(env Env, o options, s settings) int {
 		req, truncated = ai.Summary(src)
 	}
 	if truncated {
-		about := displayName(name)
-		if o.section != "" {
-			about = fmt.Sprintf("the section %q of %s", o.section, about)
-		}
 		fmt.Fprintf(env.Stderr, "kmd: %s is longer than a request carries: the answer is about its first %d KiB\n",
 			render.Clean(about), ai.MaxInput>>10)
 	}
@@ -67,7 +62,7 @@ func answer(env Env, o options, s settings) int {
 		return nil
 	})
 	if text.Len() > 0 {
-		opts := s.docOptions(name, docBase(name, folder)) // links resolve as the document's
+		opts := s.docOptions(name, docBase(name, false)) // links resolve as the document's
 		if _, werr := io.WriteString(env.Stdout, ai.RenderAnswer(text.String(), opts).Text); werr != nil && err == nil {
 			err = werr // a closed pipe: say so, unless the answer failed first
 		}
@@ -82,41 +77,29 @@ func answer(env Env, o options, s settings) int {
 }
 
 // answerSource reads the document name, or a folder's README, and returns
-// its name, its source, or the source of its section sec when sec is not
-// "", and whether it is a folder.
-func answerSource(env Env, sec string, s settings, name string) (_, src string, folder bool, err error) {
+// the file read, its source or, when sec is not "", that of its section
+// under the heading named sec, and what the answer is about, for messages.
+func answerSource(env Env, s settings, name, sec string) (file, src, about string, err error) {
 	files := []string{name}
 	resolveDirs(files) // a folder with a README stands for it
-	name = files[0]
-	src, folder, err = newSources(name).read(name, env.Stdin)
-	switch {
-	case err != nil:
-	case folder:
+	file = files[0]
+	src, folder, err := newSources(file).read(file, env.Stdin)
+	if err != nil {
+		return "", "", "", err
+	}
+	if folder {
 		// a list of the folder's files, which kmd wrote: not worth asking about
-		err = fmt.Errorf("%s is a folder without a README", name)
-	case sec != "":
-		src, err = sectionSource(src, name, sec, s.mdOpt)
+		return "", "", "", fmt.Errorf("%s is a folder without a README", file)
 	}
-	return name, src, folder, err
-}
-
-// sectionSource returns the source of the section of src (read from name)
-// under the heading named sec, cut from src as the viewer's s cuts the
-// section on screen.
-func sectionSource(src, name, sec string, opt md.Options) (string, error) {
-	h, n := sectionHeading(md.Parse(src, opt), sec)
+	about = displayName(file)
+	if sec == "" {
+		return file, src, about, nil
+	}
+	h := sectionHeading(md.Parse(src, s.mdOpt), sec)
 	if h == nil {
-		return "", fmt.Errorf("%s: no section matching %q", displayName(name), sec)
+		return "", "", "", fmt.Errorf("%s: no section matching %q", about, sec)
 	}
-	out := view.SourceSection(src, n)
-	// The cut finds headings line by line, without parsing HTML blocks or
-	// lists (internal/view/heading.go): when it counts them otherwise, its
-	// section starts at another heading, which must not be sent instead.
-	first := md.Parse(out, opt).FirstChild
-	if first == nil || first.Type != md.Heading || md.PlainText(first) != md.PlainText(h) {
-		return "", fmt.Errorf("%s: cannot find where the section %q starts in the source", displayName(name), sec)
-	}
-	return out, nil
+	return file, md.SectionSource(src, h), fmt.Sprintf("the section %q of %s", md.PlainText(h), about), nil
 }
 
 // answerInput checks the command line of --summary and --ask and returns

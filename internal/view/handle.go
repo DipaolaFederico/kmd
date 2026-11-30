@@ -124,7 +124,7 @@ func (m *model) handle(k key) {
 		}
 	case "a":
 		if m.opt.Assistant != nil {
-			m.openAsk(false)
+			m.openAsk(-1)
 		}
 	case "i":
 		if m.opt.Assistant != nil {
@@ -148,11 +148,8 @@ func (m *model) handlePrompt(k key) {
 		case prompt == searchPrompt:
 			m.sel = -1
 			m.search(text)
-		case strings.TrimSpace(text) == "":
-		case m.askOutline:
-			m.askAbout(text, m.ocur, true) // the outline left its cursor there
-		default:
-			m.ask(text)
+		case strings.TrimSpace(text) != "":
+			m.askAbout(text, m.askAt)
 		}
 	case "esc", "ctrl-c", "ctrl-g":
 		m.prompt = ""

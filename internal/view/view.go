@@ -135,16 +135,14 @@ type model struct {
 	sel   int // selected link, -1 = none
 	hist  []entry
 
-	msg    string // one-shot status message
-	help   bool
-	prompt string // the open prompt's label (searchPrompt, askPrompt), "" = none
-	input  []rune
-	// askOutline: the question being typed is about the section under the
-	// outline's cursor (a in the outline)
-	askOutline bool
-	query      string
-	matches    []match
-	cur        int // current match
+	msg     string // one-shot status message
+	help    bool
+	prompt  string // the open prompt's label (searchPrompt, askPrompt), "" = none
+	input   []rune
+	askAt   int // the heading the question typed is about (a in the outline); -1: the page
+	query   string
+	matches []match
+	cur     int // current match
 
 	quit bool
 

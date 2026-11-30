@@ -71,18 +71,23 @@ func TestAISummaryOfASection(t *testing.T) {
 	})
 	src := "---\ntitle: x\n---\n# Doc\n\nintro\n\nSet up\n------\n\nrun make\n\n### Linux\n\napt\n\n## Use\n\nkmd file\n"
 	doc := writeFile(t, "doc.md", src)
+	setUp := "<document>\nSet up\n------\n\nrun make\n\n### Linux\n\napt\n\n\n</document>"
 	for _, tc := range []struct {
 		stdin string
 		args  []string
+		want  string
 	}{
-		{"", []string{"--summary", "-s", "set up", doc}},
-		{src, []string{"--ask", "How?", "--section", "#set-up"}},
+		{"", []string{"--summary", "-s", "set up", doc}, setUp},
+		{src, []string{"--ask", "How?", "--section", "#set-up"}, setUp},
+		{"", []string{"--summary", "-s", "inux", doc}, "<document>\n### Linux\n\napt\n\n\n</document>"}, // by its text
+		// where the parser found the heading, not a heading-like line before it
+		{"<div>\n# Real\n</div>\n\n# Real\n\nbody\n", []string{"--summary", "-s", "real"}, "<document>\n# Real\n\nbody\n\n</document>"},
 	} {
 		r := answerRun(t, srv.url, tc.stdin, tc.args...)
 		if r.code != 0 || r.errOut != "" || !strings.Contains(r.out, "Run make.") {
 			t.Errorf("%q: code %d, stdout %q, stderr %q", tc.args, r.code, r.out, r.errOut)
 		}
-		if prompt := srv.nextPrompt(t); !strings.Contains(prompt, "<document>\nSet up\n------\n\nrun make\n\n### Linux\n\napt\n\n\n</document>") {
+		if prompt := srv.nextPrompt(t); !strings.Contains(prompt, tc.want) {
 			t.Errorf("%q: prompt:\n%s", tc.args, prompt)
 		}
 	}
@@ -101,6 +106,11 @@ func TestAISummaryOfALongDocument(t *testing.T) {
 	if prompt := srv.nextPrompt(t); !strings.Contains(prompt, "it was cut short") {
 		t.Errorf("prompt of %d bytes does not say it was cut", len(prompt))
 	}
+	r = answerRun(t, srv.url, "# Long one\n\n"+strings.Repeat("filler line\n", 4000), "--summary", "-s", "long")
+	if r.errOut != "kmd: the section \"Long one\" of stdin is longer than a request carries: the answer is about its first 32 KiB\n" {
+		t.Errorf("stderr %q", r.errOut)
+	}
+	_ = srv.nextPrompt(t)
 }
 
 // What arrived is printed, and the exit status says the answer is not
@@ -144,8 +154,6 @@ func TestAIAnswerErrors(t *testing.T) {
 		{none, "", []string{"--summary", filepath.Join(t.TempDir(), "missing.md")}, 1, "no such file"},
 		{none, "", []string{"--summary", folder}, 1, "is a folder without a README"},
 		{none, "", []string{"--summary", "-s", "nope", doc}, 1, `doc.md: no section matching "nope"`},
-		// the cut would start at the heading-like line in the HTML block
-		{none, "<div>\n# Fake\n</div>\n\n# Real\n", []string{"--summary", "-s", "real"}, 1, "cannot find where the section"},
 	} {
 		r := answerRun(t, tc.url, tc.stdin, tc.args...)
 		if r.code != tc.code || r.out != "" || !strings.Contains(r.errOut, tc.want) {

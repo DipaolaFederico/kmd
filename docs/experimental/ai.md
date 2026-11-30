@@ -199,8 +199,8 @@ at most 1 KiB, and a longer one is refused rather than cut. They take one
 document (or standard input), and not with `--html`, `--toc`,
 `--follow`, `--slides`, `--notes` or `--view`. With `--section NAME`
 (`-s`) they send only that section, matched as everywhere else in kmd,
-from its heading to the next heading of the same or a higher level;
-a section that cannot be found in the source is refused. The answer is
+from its heading to the next heading of the same or a higher level, cut
+where the parser found them. The answer is
 printed once complete; Ctrl-C (or `timeout`) gives up sooner.
 
 The exit status is 0 for a complete answer; 1 when the server cannot be

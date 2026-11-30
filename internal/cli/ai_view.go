@@ -11,11 +11,14 @@ import (
 	"time"
 
 	"github.com/DipaolaFederico/kmd/internal/ai"
+	"github.com/DipaolaFederico/kmd/internal/md"
 	"github.com/DipaolaFederico/kmd/internal/render"
 	"github.com/DipaolaFederico/kmd/internal/view"
 )
 
 var errAIOff = errors.New("the AI is off: set ai = on in the config file — see kmd --ai-setup")
+
+var errNoSection = errors.New("the section is no longer in the document")
 
 var errNoVision = errors.New("the local AI's model does not accept images (see kmd --ai-check)")
 
@@ -47,9 +50,10 @@ type assistant struct {
 
 // Ask summarises, or answers q.Question about, the whole document when it
 // fits in a request and q.OnlySection is not set, else the section on
-// screen or chosen (or the document cut short, above the first heading). Questions about the same text share the
-// request's prefix with each other and with its summary, so the server's
-// prompt cache spares a follow-up reading the text again.
+// screen or chosen (or the document cut short, above the first heading).
+// Questions about the same text share the request's prefix with each other
+// and with its summary, so the server's prompt cache spares a follow-up
+// reading the text again.
 func (a *assistant) Ask(q view.Query) (view.Stream, error) {
 	if a.err != nil {
 		return nil, a.err
@@ -61,8 +65,12 @@ func (a *assistant) Ask(q view.Query) (view.Stream, error) {
 	return func(ctx context.Context, on func(view.Answer)) error {
 		text, about := q.Document, "the document"
 		if q.OnlySection || !ai.Fits(text) {
-			if src, heading := q.Section(); src != "" {
+			// parsed here, off the viewer's loop
+			switch src, heading := pageSection(text, q.Section, a.settings.mdOpt); {
+			case src != "":
 				text, about = src, "“"+heading+"”"
+			case q.OnlySection:
+				return errNoSection
 			}
 		}
 		var req ai.Request
@@ -77,6 +85,24 @@ func (a *assistant) Ask(q view.Query) (view.Stream, error) {
 		}
 		return a.stream(ctx, req, view.Answer{About: about}, opts, on)
 	}, nil
+}
+
+// pageSection returns the source of the section of the i-th top-level
+// heading (Page.Headings counts the same headings) of the page's source
+// src, and the heading's text; "" when there is none.
+func pageSection(src string, i int, opt md.Options) (string, string) {
+	if i < 0 {
+		return "", "" // above the first heading
+	}
+	for c := md.Parse(src, opt).FirstChild; c != nil; c = c.Next {
+		if c.Type == md.Heading {
+			if i == 0 {
+				return md.SectionSource(src, c), md.PlainText(c)
+			}
+			i--
+		}
+	}
+	return "", ""
 }
 
 // describe describes the image ref, read as kmd reads it to draw it. An

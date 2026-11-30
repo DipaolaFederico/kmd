@@ -16,7 +16,8 @@ The build tag, the configuration keys, the CI job, the client in
 `internal/ai`, the prompts, the rendering of answers, `--ai-setup`,
 `--ai-check`, the summary in the viewer (`s`), questions in the viewer
 (`a`), image descriptions in the viewer (`i`) and `--summary`/`--ask`
-exist. What remains is the decision on graduation (#53).
+exist. They stay experimental: see [Graduation](#graduation) for the
+evidence and the decision.
 
 ## Building
 
@@ -282,5 +283,120 @@ key.
 ## Graduation
 
 The feature stays behind the tag until a decision, on evidence, to make it
-a regular feature. The criteria and the checklist are in issue #53; this
-section will record the decision.
+a regular feature (issue #53). This section records the evidence as of
+2026-11-29, when every part planned in #44–#52 exists, and the decision.
+
+### Performance
+
+The numbers are from the machine of #44: an Intel Core i9-13900K with an
+NVIDIA RTX 3060 12 GB, running llama.cpp b12651 and LFM3-VL-2B `Q4_0`, with
+`max_tokens` at 3072.
+
+| Task | CPU-only build | GPU build (Vulkan or CUDA) |
+|---|---|---|
+| Summary of a 1–22 KiB document (`s`) | 15–56 s | 4–11 s |
+| Question, document already cached (`a`) | ~10 s (#44) | 2–11 s; reading the prompt takes 74–84 ms |
+| `kmd --summary`, end to end (4–36 KiB) | — | 6.5–8.5 s |
+| Description of a 320×200 to 960×920 PNG (`i`) | 6–10 s (#44, two images) | 3.5–5.4 s; first event after 30–380 ms |
+
+On a GPU every task is interactive: the answer starts within a second or
+two, and is done in under ten. On a CPU, a summary of a whole document is
+too slow to wait for. A section, a cached question and an image are usable
+there. Most of the wait is the model's reasoning, and #44 showed that
+answers are worse without it.
+
+kmd's own costs do not change:
+
+- `make perf` stays under 10 ms with `ai = off` (p50 5–7 ms on that
+  machine), because a document is rendered the same way.
+- A tagged binary is 5.2 MB instead of 4.0 MB. The difference is
+  `internal/ai`, about 1,800 lines of code and 1,500 of tests, and the
+  parts of the standard library it links.
+- The viewer redraws a growing answer at most every 100 ms, in under 1 ms
+  each time.
+
+**Good enough?** Yes for a machine with a GPU, which is where the
+reference setup puts the model by itself. On a CPU, only for sections,
+questions and images.
+
+### Feedback from real use
+
+So far, the only real use is the maintainer's, on the reference machine,
+while #49–#52 were built. That use found and fixed three problems:
+
+- answers cut short at 2048 tokens, which led to `ai-max-tokens` and the
+  3072 default (#82);
+- that the GPU builds of llama.cpp are much faster, which `--ai-setup`
+  now points to (#80);
+- a panel that stayed silent while the model reasoned, which now shows a
+  spinner and the seconds (#83).
+
+The released binaries do not contain the feature, so nobody else has used
+it. There are no reports from other users, other machines (macOS, a
+laptop without a GPU), other models or other servers. Ollama, LM Studio
+and the other OpenAI-compatible servers that #46 had in mind have not
+been tried.
+
+### The network rule
+
+Today the README says that kmd makes no network requests. After
+graduation, with `ai` still `off` by default, the README's "Remote
+documents" and "Security" sections would read:
+
+> kmd never contacts a remote server. With `ai = on`, it talks only to the
+> local AI server you configure, over a Unix socket or loopback
+> (`127.0.0.1`, `::1`), and sends it only the document on screen, or an
+> image of it, when you ask; it never installs, downloads or starts one.
+
+### The client
+
+kmd keeps its own loopback client (`internal/ai/http.go`, `client.go`)
+rather than `net/http`. The reasons:
+
+- It can reach only a Unix socket or a loopback address. There is no
+  code for TLS, proxies, redirects or DNS that a configuration could
+  turn on.
+- Every limit is in one place (time, bytes, line length, header count),
+  and the fuzz test covers each parser a response meets.
+- It cannot reuse a connection, follow a redirect or read a proxy from
+  the environment, because that code does not exist. With `net/http`,
+  each of these would be a default to turn off, and to keep off as Go
+  changes.
+
+`net/http` would save the few hundred lines of `http.go` and `client.go`.
+That trade is not worth it while the client is small, fuzzed and limited
+to one server on the same machine.
+
+### What would graduate
+
+Each part graduates in its own `feat` PR, which is its own minor release
+(see the checklist in #53):
+
+1. **Summaries and questions in the viewer (`s`, `a`), `--ai-setup` and
+   `--ai-check`.** This is the core, and it is the most used.
+2. **`--summary` and `--ask`.** These are small, but they make kmd a
+   command that scripts run against a server, which is a larger promise
+   to keep stable.
+3. **Image descriptions (`i`).** They depend on a vision model and on
+   llama.cpp's `/props`. If they stay behind, it is under a narrower tag
+   such as `kmdai_vision`.
+
+### Decision
+
+**Keep experimental, for now** (proposed with #53; merging this section
+records it). The code and the limits are ready, and
+the numbers are good on a GPU. But the evidence comes from a single user
+on a single machine with a single server. Graduating would change the
+README's central promise about the network for everyone, on the
+strength of that one setup.
+
+Revisit graduation, starting with part 1, once:
+
+- at least one other person has used a tagged build for a few weeks on
+  another machine (ideally a CPU-only laptop and macOS), and reported
+  what they used and what failed; and
+- one other OpenAI-compatible server (Ollama, say) has been tried with
+  `ai-url`, or the docs say that only llama.cpp is supported.
+
+Until then, tagged builds stay available as they are, `make test-ai`
+stays a required check, and nothing in the released binary changes.

@@ -375,3 +375,14 @@ func TestImageRefLoadIsConfined(t *testing.T) {
 		}
 	}
 }
+
+// Images nested in alt text are not located one by one: each would copy
+// the text around it (a hundred deep, a hundred copies of the document).
+func TestImageRefsOfNestedImages(t *testing.T) {
+	text := strings.Repeat("word ", 50000)
+	src := strings.Repeat("![", 100) + text + strings.Repeat("](a.png)", 100)
+	res := Render(md.Parse(src, md.GFM), Options{Width: 60, Navigate: true})
+	if len(res.ImageRefs) != 1 || styled.Width(res.ImageRefs[0].Alt) > maxAltText {
+		t.Fatalf("%d refs, the first's alt %d columns", len(res.ImageRefs), styled.Width(res.ImageRefs[0].Alt))
+	}
+}

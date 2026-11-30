@@ -22,19 +22,17 @@ type Message struct {
 // MarshalJSON writes content as a string, or with an image in OpenAI's
 // array-of-parts form, which llama.cpp reads too.
 func (m Message) MarshalJSON() ([]byte, error) {
+	type imageURL struct {
+		URL string `json:"url"`
+	}
 	type part struct {
-		Type     string `json:"type"`
-		Text     string `json:"text,omitempty"`
-		ImageURL *struct {
-			URL string `json:"url"`
-		} `json:"image_url,omitempty"`
+		Type     string    `json:"type"`
+		Text     string    `json:"text,omitempty"`
+		ImageURL *imageURL `json:"image_url,omitempty"`
 	}
 	var content any = m.Content
 	if m.Image != "" {
-		img := part{Type: "image_url", ImageURL: &struct {
-			URL string `json:"url"`
-		}{m.Image}}
-		content = []part{img, {Type: "text", Text: m.Content}}
+		content = []part{{Type: "image_url", ImageURL: &imageURL{m.Image}}, {Type: "text", Text: m.Content}}
 	}
 	return json.Marshal(struct {
 		Role    string `json:"role"`

@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -109,10 +110,10 @@ func TestAIDescribeImageRefused(t *testing.T) {
 		vision bool
 		image  string
 		want   string
-		sent   []string
+		none   bool // not even the server's model is asked about
 	}{
-		{false, "pic.png", "does not accept images", []string{"GET /v1/models", "GET /props"}},
-		{true, "big.png", "the local AI is sent images of at most 2 MiB", nil},
+		{false, "pic.png", "does not accept images", false},
+		{true, "big.png", "the local AI is sent images of at most 2048 KiB", true},
 	} {
 		srv := newVisionServer(t, tc.vision)
 		if err := os.WriteFile(doc, []byte("![x]("+tc.image+")\n"), 0o600); err != nil {
@@ -123,8 +124,9 @@ func TestAIDescribeImageRefused(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err %v, want %q", tc.image, err, tc.want)
 		}
-		if got := srv.requests(); strings.Join(got, ",") != strings.Join(tc.sent, ",") {
-			t.Errorf("%s: requests %q, want %q", tc.image, got, tc.sent)
+		got := srv.requests()
+		if slices.Contains(got, "POST /v1/chat/completions") || tc.none && len(got) > 0 {
+			t.Errorf("%s: requests %q", tc.image, got)
 		}
 	}
 }
@@ -143,4 +145,30 @@ func noisePNG(t *testing.T, n int) []byte {
 		t.Fatal(err)
 	}
 	return b.Bytes()
+}
+
+// For standard input read with --base, whose images are on the web, only
+// data: URIs are read, as when kmd draws them.
+func TestAIDescribeImageOfStdin(t *testing.T) {
+	pic := gradientPNG(t) // read before leaving the package's folder
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("pic.png", pic, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := newVisionServer(t, true)
+	cfg := writeConfig(t, "ai = on\nai-url = "+srv.url+"\n")
+	var opt view.Options
+	run(t, func(e *Env) {
+		e.StdoutTTY, e.Cols, e.Rows = true, 80, 24
+		e.Stdin = strings.NewReader("![x](pic.png)\n")
+		e.Getenv = envMap(map[string]string{"KMD_CONFIG": cfg, "HOME": t.TempDir()})
+		e.View = func(o view.Options) error { opt = o; return nil }
+	}, "--view", "--base", "https://example.com/doc.md")
+	if opt.First == nil || len(opt.First.ImageRefs) != 1 {
+		t.Fatalf("viewer page %+v", opt.First)
+	}
+	_, err := collect(t, context.Background(), opt.Assistant, view.Query{Image: &opt.First.ImageRefs[0]})
+	if err == nil || !strings.Contains(err.Error(), "cannot read the image") || len(srv.requests()) > 0 {
+		t.Errorf("err %v, requests %q", err, srv.requests())
+	}
 }

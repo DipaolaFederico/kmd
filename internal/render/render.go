@@ -96,7 +96,8 @@ type Result struct {
 	Code     []CodeBlock // code blocks in order (Navigate)
 	// Images are the graphics images left out of Text (Placements).
 	Images []Placement
-	// ImageRefs locate the document's images (Navigate).
+	// ImageRefs locate every image of the document, drawn or not, outside
+	// footnotes (Navigate).
 	ImageRefs []ImageRef
 	// Pauses holds, with Options.Pauses, the number of lines of Text
 	// shown at each step but the last, which shows all of it; increasing.
@@ -163,6 +164,8 @@ const (
 	// viewer sends them again whenever the screen under them changes.
 	maxPlacedBytes = 16 << 20
 	maxSpecials    = 100   // diagrams and display formulas per document
+	maxImageRefs   = 1000  // images the viewer locates per document
+	maxAltText     = 200   // columns of an ImageRef's alt text (a title)
 	maxInlineMath  = 10000 // inline formulas rendered per document
 )
 

@@ -40,10 +40,11 @@ type CodeBlock struct {
 
 // ImageRef is an image of the rendered document, drawn or shown as its alt
 // text, located on screen so the viewer can have it described
-// (experimental AI). Load reads it as Render would to draw it.
+// (experimental AI). Load reads it with the rules Render follows to draw
+// it. Result.Images, unlike these, are only the graphics placed apart.
 type ImageRef struct {
 	Src string // as written in the document
-	Alt string // plain text, not yet cleaned for the terminal
+	Alt string // plain text, not yet cleaned for the terminal; ≤ maxAltText columns
 	// Start and End are the first and last line of Result.Text of the
 	// top-level block that holds the image.
 	Start, End int
@@ -68,20 +69,25 @@ func loadImage(l *termimg.Loader, src, dir string, anyPath bool) (*termimg.Image
 	return l.LoadIn(src, dir)
 }
 
-// maxImageRefs bounds the images located per document.
-const maxImageRefs = 1000
-
 // imageRefs appends the images in block c, painted on lines start to end;
-// nothing without navigation (n nil).
+// nothing without navigation (n nil). An image's alt text is not searched:
+// images nested in it (![![…](a)](b), legal CommonMark) would each copy
+// the text around them, and a hostile document nests a hundred deep. The
+// alt text kept is cut to maxAltText, copied so the rest can be freed.
 func (n *nav) imageRefs(c *md.Node, start, end int, o *Options) {
 	if n == nil || len(n.refs) >= maxImageRefs {
 		return
 	}
 	md.Walk(c, func(x *md.Node, entering bool) bool {
-		if entering && x.Type == md.Image && len(n.refs) < maxImageRefs {
-			n.refs = append(n.refs, ImageRef{Src: x.Dest, Alt: md.PlainText(x), Start: start, End: end, dir: o.BaseDir, anyPath: o.AnyImagePath})
+		if len(n.refs) >= maxImageRefs {
+			return false // Walk only skips the children of a node refused on entering
 		}
-		return len(n.refs) < maxImageRefs
+		if !entering || x.Type != md.Image {
+			return true
+		}
+		alt := strings.Clone(styled.Elide(md.PlainText(x), maxAltText))
+		n.refs = append(n.refs, ImageRef{Src: x.Dest, Alt: alt, Start: start, End: end, dir: o.BaseDir, anyPath: o.AnyImagePath})
+		return false
 	})
 }
 

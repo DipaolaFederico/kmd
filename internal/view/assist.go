@@ -27,9 +27,10 @@ const maxQuestion = 256
 // Assistant is the viewer's way into the experimental local AI.
 type Assistant interface {
 	// Ask prepares the answer to q: a summary, the answer to q.Question
-	// or the description of q.Image. It returns at once, on the viewer's loop: an error when
-	// there can be none (the AI is off, its configuration is wrong), else
-	// the stream, which the viewer runs in the background.
+	// or the description of q.Image. It returns at once, on the viewer's
+	// loop: an error when there can be none (the AI is off, its
+	// configuration is wrong), else the stream, which the viewer runs in
+	// the background.
 	Ask(q Query) (Stream, error)
 }
 
@@ -64,19 +65,28 @@ type Answer struct {
 	Lines func(cols int) []string
 }
 
+// panelKind says what the panel shows.
+type panelKind int
+
+const (
+	summaryPanel  panelKind = iota // s
+	questionPanel                  // a
+	imagePanel                     // i
+)
+
 // panel is the state of the assistant's panel.
 type panel struct {
 	// cancel stops the stream, task the results it still sends: one
 	// already on its way must not reach a panel opened since
-	cancel   context.CancelFunc
-	task     *task
-	question string // "" for a summary or a description
-	image    string // what the image described is called; "" otherwise
-	answer   Answer
-	done     bool
-	start    time.Time     // when it was asked
-	took     time.Duration // from start until the loop learnt the stream ended
-	frame    int           // of the spinner, one more every spinFrame
+	cancel  context.CancelFunc
+	task    *task
+	kind    panelKind
+	subject string // the question, or the image's name; "" for a summary
+	answer  Answer
+	done    bool
+	start   time.Time     // when it was asked
+	took    time.Duration // from start until the loop learnt the stream ended
+	frame   int           // of the spinner, one more every spinFrame
 
 	lines []string // answer.Lines for cols
 	cols  int
@@ -87,7 +97,7 @@ type panel struct {
 // already, closes it.
 func (m *model) toggleSummary() {
 	switch {
-	case m.panel != nil && m.panel.question == "" && m.panel.image == "":
+	case m.panel != nil && m.panel.kind == summaryPanel:
 		m.closePanel()
 	case m.page.Source == "":
 		m.msg = "no Markdown source to summarise here"
@@ -122,7 +132,11 @@ func (m *model) ask(question string) {
 		m.msg = errText(err)
 		return
 	}
-	m.openPanel(&panel{question: question}, run)
+	kind := questionPanel
+	if question == "" {
+		kind = summaryPanel
+	}
+	m.openPanel(&panel{kind: kind, subject: question}, run)
 }
 
 // describeImage asks the assistant to describe the image of the selected
@@ -138,7 +152,7 @@ func (m *model) describeImage() {
 		m.msg = errText(err)
 		return
 	}
-	m.openPanel(&panel{image: imageName(ref)}, run)
+	m.openPanel(&panel{kind: imagePanel, subject: imageName(ref)}, run)
 }
 
 // imageOnScreen returns the image in the block of the selected link, else
@@ -350,16 +364,16 @@ func secondsText(d time.Duration) string { return strconv.Itoa(int(d/time.Second
 // what it is about once the assistant has said.
 func (s *panel) title() string {
 	switch {
-	case s.image != "":
-		return "Image: " + s.image
-	case s.question == "" && s.answer.About == "":
+	case s.kind == imagePanel:
+		return "Image: " + s.subject
+	case s.kind == summaryPanel && s.answer.About == "":
 		return "Summary"
-	case s.question == "":
+	case s.kind == summaryPanel:
 		return "Summary of " + s.answer.About
 	case s.answer.About == "":
-		return s.question
+		return s.subject
 	default:
-		return s.question + " · about " + s.answer.About
+		return s.subject + " · about " + s.answer.About
 	}
 }
 

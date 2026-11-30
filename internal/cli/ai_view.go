@@ -88,7 +88,7 @@ func (a *assistant) describe(ref render.ImageRef, opts func(int) render.Options)
 		if err != nil {
 			return fmt.Errorf("cannot read the image: %w", err)
 		}
-		req, err := ai.Describe(img.Data(), img.Format())
+		req, err := ai.Description(img.Data(), img.Format())
 		if err != nil {
 			return err
 		}

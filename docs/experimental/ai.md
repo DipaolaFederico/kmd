@@ -111,16 +111,26 @@ its own: the model does not see earlier questions or answers. `s` over an
 answer asks for the summary instead.
 
 `i` describes an image: the one in the same block as the selected link
-(`Tab`), else the first image on screen, whether it is drawn or shown as
-its alt text. The panel's title is `Image:` and its alt text (or its
-file's name). kmd reads the image with the rules it follows to draw it:
-a local file where it would look for it, or a `data:` URI, never a URL
-(and, for standard input read with `--base`, only `data:` URIs). It sends
-the file as it is, one image per request, after a fixed prompt of its
-own that does not include the document; an image over 2 MiB is refused
-before anything is sent. Before each description kmd asks the server
-whether its model accepts images (what `--ai-check` reports as `images`),
-and when it does not, the status bar says so and nothing else is sent.
+(`Tab`), else the first image on screen (images in footnotes are left
+out), whether it is drawn or shown as its alt text. The panel's title is
+`Image:` and its alt text, else its file's name ("inline image" for a
+`data:` URI). kmd reads the image with the path rules it follows to draw
+it: a local file where it would look for it, or a `data:` URI, never a
+URL (and, for standard input read with `--base`, only `data:` URIs). It
+reads it when asked even if it is not drawn (an image inside a
+paragraph, `--images none`, no colors), since that is when a description
+helps most. It sends the file as it is, one image per request, after a
+fixed prompt of its own that does not include the document; an image
+over 2 MiB is refused before anything is sent. Before each description
+kmd asks the server whether its model accepts images (what `--ai-check`
+reports as `images`), and when it does not, the status bar says so and
+the image is not sent.
+
+Measured for #51 on the machine of #44 with the CUDA build, the
+descriptions of the README's screenshots (960×600 to 960×920 PNGs, 21–61
+KB) and of a 320×200 fractal took 3.5–5.4 s, the first event arriving
+after 30–380 ms; they named the commands, tables, diagrams and text in
+them correctly.
 
 Errors, an empty answer and `ai = off` show in the status bar. Summaries
 and answers are made from the Markdown source the page was rendered from,

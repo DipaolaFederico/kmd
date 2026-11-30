@@ -336,13 +336,13 @@ func TestAskPanelStreams(t *testing.T) {
 	h.typeText("y?")
 	h.keys("enter")
 	cancelled(t, f)
-	if len(f.queries) != 2 || f.queries[1].Question != "y?" || h.panel.question != "y?" || h.panel.answer.Lines != nil {
+	if len(f.queries) != 2 || f.queries[1].Question != "y?" || h.panel.subject != "y?" || h.panel.answer.Lines != nil {
 		t.Fatalf("follow-up: queries %+v, panel %+v", f.queries, h.panel)
 	}
 	// s asks for a summary in its place, and s again closes it
 	h.keys("s")
 	cancelled(t, f)
-	if len(f.queries) != 3 || f.queries[2].Question != "" || h.panel == nil || h.panel.question != "" {
+	if len(f.queries) != 3 || f.queries[2].Question != "" || h.panel == nil || h.panel.kind != summaryPanel {
 		t.Fatalf("s over an answer: queries %+v", f.queries)
 	}
 	h.keys("s")
@@ -473,11 +473,20 @@ func TestDescribeImage(t *testing.T) {
 		if s := stripEscapes(h.screen()); !strings.Contains(s, tc.title) {
 			t.Errorf("%v: no title %q:\n%s", tc.keys, tc.title, s)
 		}
-		if h.keys("s"); h.panel == nil || h.panel.image != "" { // s asks for a summary instead
-			t.Errorf("%v: s over a description: %+v", tc.keys, h.panel)
-		}
+		h.closePanel()
 		cancelled(t, f)
 	}
+}
+
+// s over a description asks for a summary instead, as over an answer.
+func TestSummaryOverADescription(t *testing.T) {
+	h, f := assistHarness(t)
+	h.setPage(imagePage())
+	h.keys("i", "s")
+	if len(f.queries) != 2 || f.queries[1].Image != nil || h.panel == nil || h.panel.kind != summaryPanel {
+		t.Errorf("queries %+v, panel %+v", f.queries, h.panel)
+	}
+	cancelled(t, f) // the description's stream
 }
 
 func TestDescribeImageNone(t *testing.T) {

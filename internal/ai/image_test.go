@@ -10,7 +10,7 @@ import (
 )
 
 func TestDescribeImage(t *testing.T) {
-	req, err := Describe([]byte("\x89PNG..."), "png")
+	req, err := Description([]byte("\x89PNG..."), "png")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,14 +32,14 @@ func TestDescribeImageRefuses(t *testing.T) {
 		format string
 		want   string
 	}{
-		{bytes.Repeat([]byte{1}, MaxImage+1), "png", "the image is 2.0 MiB: the local AI is sent images of at most 2 MiB"},
+		{bytes.Repeat([]byte{1}, MaxImage+1), "png", "the image is 2049 KiB: the local AI is sent images of at most 2048 KiB"},
 		{[]byte("x"), "webp", `cannot read "webp" images`},
 	} {
-		if _, err := Describe(tc.data, tc.format); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, err := Description(tc.data, tc.format); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s of %d bytes: %v", tc.format, len(tc.data), err)
 		}
 	}
-	if _, err := Describe(bytes.Repeat([]byte{1}, MaxImage), "jpeg"); err != nil {
+	if _, err := Description(bytes.Repeat([]byte{1}, MaxImage), "jpeg"); err != nil {
 		t.Errorf("an image of MaxImage bytes: %v", err)
 	}
 }

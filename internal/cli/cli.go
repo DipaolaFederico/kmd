@@ -652,6 +652,7 @@ type output struct {
 	anchors  map[string]int // with s.opts.Navigate
 	headings []render.Heading
 	blocks   []render.CodeBlock
+	images   []render.ImageRef // with s.opts.Navigate
 	// source is the Markdown rendered, with Navigate and no --section
 	// (view.Page.Source); several documents get the titles they are
 	// rendered with, so that its headings are the page's
@@ -763,6 +764,11 @@ func (res *output) addNav(r render.Result, offset int) {
 	for _, h := range r.Headings {
 		h.Line += offset
 		res.headings = append(res.headings, h)
+	}
+	for _, i := range r.ImageRefs {
+		i.Start += offset
+		i.End += offset
+		res.images = append(res.images, i)
 	}
 	for k, v := range r.Anchors {
 		if _, dup := res.anchors[k]; !dup {
@@ -959,12 +965,13 @@ func viewerSettings(s settings, cols int) settings {
 // pageOf turns a render into a viewer page.
 func pageOf(res output) *view.Page {
 	return &view.Page{
-		Lines:    strings.Split(strings.TrimSuffix(res.text, "\n"), "\n"),
-		Links:    res.links,
-		Anchors:  res.anchors,
-		Headings: res.headings,
-		Code:     res.blocks,
-		Source:   res.source,
+		Lines:     strings.Split(strings.TrimSuffix(res.text, "\n"), "\n"),
+		Links:     res.links,
+		Anchors:   res.anchors,
+		Headings:  res.headings,
+		Code:      res.blocks,
+		ImageRefs: res.images,
+		Source:    res.source,
 	}
 }
 

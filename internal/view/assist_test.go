@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DipaolaFederico/kmd/internal/render"
 	"github.com/DipaolaFederico/kmd/internal/testlimit"
 )
 
@@ -35,10 +36,12 @@ func (f *fakeAssistant) Ask(q Query) (Stream, error) {
 		return nil, f.err
 	}
 	return func(ctx context.Context, on func(Answer)) error {
-		src, heading := q.Section()
-		f.mu.Lock()
-		f.section = [2]string{src, heading}
-		f.mu.Unlock()
+		if q.Section != nil { // nil for an image
+			src, heading := q.Section()
+			f.mu.Lock()
+			f.section = [2]string{src, heading}
+			f.mu.Unlock()
+		}
 		for {
 			select {
 			case a := <-f.parts:
@@ -422,5 +425,72 @@ func TestSourceSection(t *testing.T) {
 		if got := sourceSection(src, 0); got != want {
 			t.Errorf("first section of %q = %q, want %q", src, got, want)
 		}
+	}
+}
+
+// imagePage is a page of 60 lines with images on lines 5, 30–34 (inside
+// a link on line 32) and 50.
+func imagePage() *Page {
+	lines := make([]string, 60)
+	for i := range lines {
+		lines[i] = "line " + strconv.Itoa(i)
+	}
+	return &Page{
+		Lines:  lines,
+		Source: "# Doc\n",
+		Links:  []render.Link{{Href: "https://example.com", Spans: []render.Span{{Line: 32, Col: 2, Width: 4, Text: "link"}}}},
+		ImageRefs: []render.ImageRef{
+			{Src: "first.png", Alt: "First", Start: 5, End: 5},
+			{Src: "dir/second.png", Start: 30, End: 34},
+			{Src: "data:image/png;base64,AAAA", Start: 50, End: 50},
+		},
+	}
+}
+
+func TestDescribeImage(t *testing.T) {
+	h, f := assistHarness(t)
+	h.setPage(imagePage())
+	for _, tc := range []struct {
+		top   int
+		keys  []string
+		src   string
+		title string
+	}{
+		{0, nil, "first.png", "Image: First"},                       // the first on screen
+		{33, nil, "dir/second.png", "Image: second.png"},            // its block is partly on screen
+		{0, []string{"tab"}, "dir/second.png", "Image: second.png"}, // the selected link is in its block
+		{41, nil, "data:image/png;base64,AAAA", "Image: inline image"},
+	} {
+		h.closePanel()
+		h.top, h.sel = tc.top, -1
+		h.keys(tc.keys...)
+		h.keys("i")
+		q := f.queries[len(f.queries)-1]
+		if q.Image == nil || q.Image.Src != tc.src || q.Path != h.path {
+			t.Errorf("%v: query %+v", tc.keys, q)
+			continue
+		}
+		if s := stripEscapes(h.screen()); !strings.Contains(s, tc.title) {
+			t.Errorf("%v: no title %q:\n%s", tc.keys, tc.title, s)
+		}
+		if h.keys("s"); h.panel == nil || h.panel.image != "" { // s asks for a summary instead
+			t.Errorf("%v: s over a description: %+v", tc.keys, h.panel)
+		}
+		cancelled(t, f)
+	}
+}
+
+func TestDescribeImageNone(t *testing.T) {
+	h, f := assistHarness(t)
+	h.setPage(&Page{Lines: []string{"no images here"}})
+	h.keys("i")
+	if len(f.queries) != 0 || h.panel != nil || h.msg != "no image on screen" {
+		t.Errorf("queries %v, panel %v, message %q", f.queries, h.panel, h.msg)
+	}
+	f.err = errors.New("the AI is off")
+	h.setPage(imagePage())
+	h.keys("i")
+	if h.panel != nil || h.msg != "the AI is off" {
+		t.Errorf("panel %v, message %q", h.panel, h.msg)
 	}
 }

@@ -96,6 +96,8 @@ type Result struct {
 	Code     []CodeBlock // code blocks in order (Navigate)
 	// Images are the graphics images left out of Text (Placements).
 	Images []Placement
+	// ImageRefs locate the document's images (Navigate).
+	ImageRefs []ImageRef
 	// Pauses holds, with Options.Pauses, the number of lines of Text
 	// shown at each step but the last, which shows all of it; increasing.
 	Pauses []int
@@ -236,7 +238,9 @@ func Render(doc *md.Node, o Options) Result {
 				headings = append(headings, Heading{Level: c.Level, Text: text, Line: r.links.row})
 			}
 		}
+		start := row
 		paint(lines)
+		r.links.imageRefs(c, start, row-1, &r.opt)
 	}
 	if truncated {
 		b.WriteString("\n" + margin + truncatedNotice + "\n")
@@ -278,6 +282,7 @@ func (r *renderer) footnotes(doc *md.Node, width int, paint func([]rline) bool) 
 // and then dropped).
 func (n *nav) fill(res *Result) {
 	res.Images = n.images // placed while painting: never dropped
+	res.ImageRefs = n.refs
 	for _, c := range n.code {
 		if c.Start >= 0 {
 			res.Code = append(res.Code, c)

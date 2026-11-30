@@ -4,19 +4,21 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"path"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/DipaolaFederico/kmd/internal/render"
 	"github.com/DipaolaFederico/kmd/internal/styled"
 )
 
 // The assistant's panel shows, under the page, what the experimental local
 // AI writes about the document on screen while it streams in: a summary
-// (s) or the answer to a question typed in the status bar (a). The page
-// above keeps scrolling and its links keep working. Options.Assistant is
-// nil in the default build, where s and a do nothing
-// (docs/experimental/ai.md).
+// (s), the answer to a question typed in the status bar (a) or the
+// description of an image (i). The page above keeps scrolling and its
+// links keep working. Options.Assistant is nil in the default build, where
+// s, a and i do nothing (docs/experimental/ai.md).
 
 // maxQuestion caps the question typed after a, in characters: 256 are at
 // most 1 KiB of UTF-8, all of which internal/ai sends.
@@ -24,8 +26,8 @@ const maxQuestion = 256
 
 // Assistant is the viewer's way into the experimental local AI.
 type Assistant interface {
-	// Ask prepares the answer to q: a summary, or the answer to
-	// q.Question. It returns at once, on the viewer's loop: an error when
+	// Ask prepares the answer to q: a summary, the answer to q.Question
+	// or the description of q.Image. It returns at once, on the viewer's loop: an error when
 	// there can be none (the AI is off, its configuration is wrong), else
 	// the stream, which the viewer runs in the background.
 	Ask(q Query) (Stream, error)
@@ -47,6 +49,9 @@ type Query struct {
 	Section func() (src, heading string)
 	// Question is what the user asked; "" asks for a summary.
 	Question string
+	// Image, when set, asks for a description of that image instead: the
+	// other fields but Path do not matter then.
+	Image *render.ImageRef
 }
 
 // Answer is what the assistant has written so far.
@@ -65,7 +70,8 @@ type panel struct {
 	// already on its way must not reach a panel opened since
 	cancel   context.CancelFunc
 	task     *task
-	question string // "" for a summary
+	question string // "" for a summary or a description
+	image    string // what the image described is called; "" otherwise
 	answer   Answer
 	done     bool
 	start    time.Time     // when it was asked
@@ -81,7 +87,7 @@ type panel struct {
 // already, closes it.
 func (m *model) toggleSummary() {
 	switch {
-	case m.panel != nil && m.panel.question == "":
+	case m.panel != nil && m.panel.question == "" && m.panel.image == "":
 		m.closePanel()
 	case m.page.Source == "":
 		m.msg = "no Markdown source to summarise here"
@@ -116,16 +122,66 @@ func (m *model) ask(question string) {
 		m.msg = errText(err)
 		return
 	}
-	m.openPanel(run, question)
+	m.openPanel(&panel{question: question}, run)
 }
 
-// openPanel shows the panel, in place of what it held, and runs the
-// stream in the background, where the answer is also rendered, for the
-// width the terminal has now.
-func (m *model) openPanel(run Stream, question string) {
+// describeImage asks the assistant to describe the image of the selected
+// link or, without one, the first image on screen (i).
+func (m *model) describeImage() {
+	ref, ok := m.imageOnScreen()
+	if !ok {
+		m.msg = "no image on screen"
+		return
+	}
+	run, err := m.opt.Assistant.Ask(Query{Path: m.path, Image: &ref})
+	if err != nil {
+		m.msg = errText(err)
+		return
+	}
+	m.openPanel(&panel{image: imageName(ref)}, run)
+}
+
+// imageOnScreen returns the image in the block of the selected link, else
+// the first image whose block is on screen. ImageRefs are in the order of
+// the page's lines.
+func (m *model) imageOnScreen() (render.ImageRef, bool) {
+	refs := m.page.ImageRefs
+	if m.visible(m.sel) {
+		line := m.page.Links[m.sel].Spans[0].Line
+		for _, r := range refs {
+			if r.Start <= line && line <= r.End {
+				return r, true
+			}
+		}
+	}
+	bottom := m.top + m.viewH() - 1
+	for _, r := range refs {
+		if r.End >= m.top && r.Start <= bottom {
+			return r, true
+		}
+	}
+	return render.ImageRef{}, false
+}
+
+// imageName names an image in the panel's title: its alt text, else its
+// file's name (a data: URI is all payload).
+func imageName(r render.ImageRef) string {
+	switch {
+	case strings.TrimSpace(r.Alt) != "":
+		return r.Alt
+	case strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Src)), "data:"):
+		return "inline image"
+	}
+	return path.Base(strings.ReplaceAll(r.Src, `\`, "/"))
+}
+
+// openPanel shows panel s, which says what it is about, in place of what
+// the panel held, and runs the stream in the background, where the answer
+// is also rendered, for the width the terminal has now.
+func (m *model) openPanel(s *panel, run Stream) {
 	m.closePanel()
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &panel{cancel: cancel, task: newTask(), question: question, cols: m.cols, start: m.now()}
+	s.cancel, s.task, s.cols, s.start = cancel, newTask(), m.cols, m.now()
 	m.panel = s
 	m.scroll(0) // the page is shorter now
 	t, bg, cols := s.task, m.bg, m.cols
@@ -294,6 +350,8 @@ func secondsText(d time.Duration) string { return strconv.Itoa(int(d/time.Second
 // what it is about once the assistant has said.
 func (s *panel) title() string {
 	switch {
+	case s.image != "":
+		return "Image: " + s.image
 	case s.question == "" && s.answer.About == "":
 		return "Summary"
 	case s.question == "":

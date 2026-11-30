@@ -124,6 +124,10 @@ type Image struct {
 // Format returns the image format: "png", "jpeg" or "gif".
 func (img *Image) Format() string { return img.format }
 
+// Data returns the image file's bytes, as validated; callers must not
+// modify them.
+func (img *Image) Data() []byte { return img.data }
+
 // Size returns the image dimensions in pixels.
 func (img *Image) Size() (w, h int) { return img.w, img.h }
 

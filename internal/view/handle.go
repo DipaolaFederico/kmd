@@ -126,6 +126,10 @@ func (m *model) handle(k key) {
 		if m.opt.Assistant != nil {
 			m.openAsk()
 		}
+	case "i":
+		if m.opt.Assistant != nil {
+			m.describeImage()
+		}
 	case "J":
 		m.scrollPanel(1)
 	case "K":

@@ -38,12 +38,60 @@ type CodeBlock struct {
 	Start, End int    // first and last line of its box in Result.Text (-1: not drawn)
 }
 
+// ImageRef is an image of the rendered document, drawn or shown as its alt
+// text, located on screen so the viewer can have it described
+// (experimental AI). Load reads it as Render would to draw it.
+type ImageRef struct {
+	Src string // as written in the document
+	Alt string // plain text, not yet cleaned for the terminal
+	// Start and End are the first and last line of Result.Text of the
+	// top-level block that holds the image.
+	Start, End int
+
+	dir     string // Options.BaseDir, Options.AnyImagePath of the render
+	anyPath bool
+}
+
+// Load reads and validates the image with the rules Render follows to draw
+// it: local files only (confined to the document's folder unless the
+// render allowed any path) and data: URIs, never the network.
+func (i ImageRef) Load() (*termimg.Image, error) {
+	return loadImage(&termimg.Loader{}, i.Src, i.dir, i.anyPath)
+}
+
+// loadImage loads src for a document in dir: anywhere when anyPath, else
+// confined to dir (Options.AnyImagePath).
+func loadImage(l *termimg.Loader, src, dir string, anyPath bool) (*termimg.Image, error) {
+	if anyPath {
+		return l.Load(src, dir)
+	}
+	return l.LoadIn(src, dir)
+}
+
+// maxImageRefs bounds the images located per document.
+const maxImageRefs = 1000
+
+// imageRefs appends the images in block c, painted on lines start to end;
+// nothing without navigation (n nil).
+func (n *nav) imageRefs(c *md.Node, start, end int, o *Options) {
+	if n == nil || len(n.refs) >= maxImageRefs {
+		return
+	}
+	md.Walk(c, func(x *md.Node, entering bool) bool {
+		if entering && x.Type == md.Image && len(n.refs) < maxImageRefs {
+			n.refs = append(n.refs, ImageRef{Src: x.Dest, Alt: md.PlainText(x), Start: start, End: end, dir: o.BaseDir, anyPath: o.AnyImagePath})
+		}
+		return len(n.refs) < maxImageRefs
+	})
+}
+
 // nav collects link positions while lines are painted.
 type nav struct {
 	row    int
 	links  []Link
 	code   []CodeBlock
 	images []Placement
+	refs   []ImageRef
 
 	// The span being painted: the runs of a link that follow each other
 	// on a row are one span, whose text is built here and set when the

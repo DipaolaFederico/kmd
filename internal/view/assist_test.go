@@ -117,8 +117,8 @@ func TestSummaryPanelStreams(t *testing.T) {
 	if s := stripEscapes(h.screen()); !strings.Contains(s, "waiting for the local AI") {
 		t.Errorf("no waiting state:\n%s", s)
 	}
-	if q.Section != 1 || q.OnlySection { // "Mapa", sent only if the document is too long
-		t.Errorf("query: section %d, only %v", q.Section, q.OnlySection)
+	if q.Section == nil || *q.Section != (SectionRef{Heading: "Mapa"}) || q.OnlySection { // "Mapa", sent only if the document is too long
+		t.Errorf("query: section %+v, only %v", q.Section, q.OnlySection)
 	}
 	h.sendAnswer(t, f, Answer{About: "the document", Thinking: true})
 	if s := stripEscapes(h.screen()); !strings.Contains(s, " Summary of the document · ") || !strings.Contains(s, " thinking… 0 s ─") {
@@ -344,7 +344,7 @@ func TestAskPanelStreams(t *testing.T) {
 func TestOutlineAsksAboutASection(t *testing.T) {
 	h, f := assistHarness(t)
 	h.keys("t", "j", "s") // the outline opens on "Index"; j moves to "Mapa"
-	if h.outline || len(f.queries) != 1 || f.queries[0].Section != 1 || !f.queries[0].OnlySection ||
+	if h.outline || len(f.queries) != 1 || f.queries[0].Section == nil || *f.queries[0].Section != (SectionRef{Heading: "Mapa"}) || !f.queries[0].OnlySection ||
 		f.queries[0].Question != "" || h.panel.kind != summaryPanel {
 		t.Fatalf("s in the outline: outline %v, queries %+v", h.outline, f.queries)
 	}
@@ -353,7 +353,8 @@ func TestOutlineAsksAboutASection(t *testing.T) {
 	h.typeText("Dónde?")
 	h.keys("enter")
 	cancelled(t, f)
-	if h.outline || len(f.queries) != 2 || f.queries[1].Section != 1 || !f.queries[1].OnlySection || f.queries[1].Question != "Dónde?" {
+	if h.outline || len(f.queries) != 2 || f.queries[1].Section == nil || *f.queries[1].Section != (SectionRef{Heading: "Mapa"}) || !f.queries[1].OnlySection ||
+		f.queries[1].Question != "Dónde?" {
 		t.Fatalf("a in the outline: outline %v, queries %+v", h.outline, f.queries)
 	}
 	// a question begun in the outline and dropped leaves a on the page
@@ -374,6 +375,18 @@ func TestOutlineAsksAboutASection(t *testing.T) {
 	cancelled(t, f)
 	if len(f.queries) != 4 || f.queries[3].OnlySection {
 		t.Fatalf("after a reload: queries %+v", f.queries)
+	}
+}
+
+// A section is named by its heading's text and how many before it share
+// it, which the page's source, parsed again, may count otherwise.
+func TestSectionRef(t *testing.T) {
+	m := &model{page: &Page{Headings: []render.Heading{{Text: "A"}, {Text: "Notes"}, {Text: "B"}, {Text: "Notes"}}}}
+	if got := m.sectionRef(3); *got != (SectionRef{Heading: "Notes", Nth: 1}) {
+		t.Errorf("sectionRef(3) = %+v", *got)
+	}
+	if m.sectionRef(-1) != nil {
+		t.Error("above the first heading: not nil")
 	}
 }
 

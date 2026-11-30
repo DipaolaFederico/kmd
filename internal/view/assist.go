@@ -42,11 +42,10 @@ type Stream func(ctx context.Context, on func(Answer)) error
 type Query struct {
 	Path     string // the page's file ("" = the documents kmd started with)
 	Document string // Page.Source
-	// Section is the index in Page.Headings of the section at the top of
-	// the screen, or of the one chosen in the outline (-1 above the first
-	// heading): what to send when Document is too long, or always with
-	// OnlySection.
-	Section int
+	// Section is the section at the top of the screen, or the one chosen
+	// in the outline (nil above the first heading): what to send when
+	// Document is too long, or always with OnlySection.
+	Section *SectionRef
 	// OnlySection asks about Section even when Document fits: the user
 	// chose the section in the outline.
 	OnlySection bool
@@ -55,6 +54,16 @@ type Query struct {
 	// Image, when set, asks for a description of that image instead: the
 	// other fields but Path do not matter then.
 	Image *render.ImageRef
+}
+
+// SectionRef names a section of Query.Document by its heading: the text,
+// as in Page.Headings, and how many headings before it there have the same
+// text. Not by its index: a page of several documents joins their sources,
+// which parsed again need not give the same headings (front matter not at
+// the start, a fence left open).
+type SectionRef struct {
+	Heading string
+	Nth     int
 }
 
 // Answer is what the assistant has written so far.
@@ -130,9 +139,9 @@ func (m *model) openAsk(at int) {
 // panel: about the section of heading at, or with at -1 about the page,
 // whose section on screen is sent when the page is too long.
 func (m *model) askAbout(question string, at int) {
-	q := Query{Path: m.path, Document: m.page.Source, Question: question, Section: m.section()}
+	q := Query{Path: m.path, Document: m.page.Source, Question: question, Section: m.sectionRef(m.section())}
 	if at >= 0 && at < len(m.page.Headings) { // a page reloaded while the question was typed may have lost it
-		q.Section, q.OnlySection = at, true
+		q.Section, q.OnlySection = m.sectionRef(at), true
 	}
 	run, err := m.opt.Assistant.Ask(q)
 	if err != nil {
@@ -144,6 +153,20 @@ func (m *model) askAbout(question string, at int) {
 		kind = summaryPanel
 	}
 	m.openPanel(&panel{kind: kind, subject: question}, run)
+}
+
+// sectionRef names the section of heading i of the page, nil for -1.
+func (m *model) sectionRef(i int) *SectionRef {
+	if i < 0 {
+		return nil
+	}
+	ref := &SectionRef{Heading: m.page.Headings[i].Text}
+	for _, h := range m.page.Headings[:i] {
+		if h.Text == ref.Heading {
+			ref.Nth++
+		}
+	}
+	return ref
 }
 
 // describeImage asks the assistant to describe the image of the selected

@@ -18,7 +18,7 @@ import (
 
 var errAIOff = errors.New("the AI is off: set ai = on in the config file — see kmd --ai-setup")
 
-var errNoSection = errors.New("the section is no longer in the document")
+var errNoSection = errors.New("cannot find the section in the document's source")
 
 var errNoVision = errors.New("the local AI's model does not accept images (see kmd --ai-check)")
 
@@ -87,19 +87,20 @@ func (a *assistant) Ask(q view.Query) (view.Stream, error) {
 	}, nil
 }
 
-// pageSection returns the source of the section of the i-th top-level
-// heading (Page.Headings counts the same headings) of the page's source
-// src, and the heading's text; "" when there is none.
-func pageSection(src string, i int, opt md.Options) (string, string) {
-	if i < 0 {
-		return "", "" // above the first heading
+// pageSection returns the source of the section ref names in the page's
+// source src, as the parser cuts it, and its heading's text; "" when src
+// has no such section (ref is nil above the first heading).
+func pageSection(src string, ref *view.SectionRef, opt md.Options) (string, string) {
+	if ref == nil {
+		return "", ""
 	}
+	n := ref.Nth
 	for c := md.Parse(src, opt).FirstChild; c != nil; c = c.Next {
-		if c.Type == md.Heading {
-			if i == 0 {
-				return md.SectionSource(src, c), md.PlainText(c)
+		if c.Type == md.Heading && md.PlainText(c) == ref.Heading {
+			if n == 0 {
+				return md.SectionSource(src, c), ref.Heading
 			}
-			i--
+			n--
 		}
 	}
 	return "", ""

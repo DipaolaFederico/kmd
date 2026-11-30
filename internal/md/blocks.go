@@ -879,7 +879,6 @@ func (p *blockParser) frontMatter(src string) string {
 		return src
 	}
 	rest := src[strings.IndexByte(src, '\n')+1:]
-	lines := 1
 	for off := 0; off < len(rest); {
 		nl := strings.IndexByte(rest[off:], '\n')
 		end := len(rest)
@@ -887,11 +886,17 @@ func (p *blockParser) frontMatter(src string) string {
 			end = off + nl
 		}
 		line := strings.TrimRight(rest[off:end], " \t\r")
-		lines++
 		if line == "---" || line == "..." {
 			body := rest[:off]
 			if !strings.Contains(body, ":") {
 				return src
+			}
+			// the closing line's number, counted as the loop in Parse counts
+			// lines, a lone \r included, so that the blocks after it are on
+			// the lines where they are (SectionSource cuts there)
+			lines := lineBreaks(src[:len(src)-len(rest)+min(end+1, len(rest))])
+			if nl < 0 {
+				lines++ // the closing line ends the source
 			}
 			p.doc.AppendChild(&Node{Type: FrontMatter, Literal: strings.TrimRight(body, "\r\n"), startLine: 1, endLine: lines})
 			p.lineNumber = lines
@@ -906,4 +911,10 @@ func (p *blockParser) frontMatter(src string) string {
 		off = end + 1
 	}
 	return src
+}
+
+// lineBreaks counts the line breaks of s as Parse does: "\n", "\r\n" and a
+// lone "\r" each end a line.
+func lineBreaks(s string) int {
+	return strings.Count(s, "\n") + strings.Count(s, "\r") - strings.Count(s, "\r\n")
 }

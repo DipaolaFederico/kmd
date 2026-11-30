@@ -153,6 +153,9 @@ func TestSectionSource(t *testing.T) {
 		{"# A\r\n\r\na\r\n# B\r\n", 1, "# B\r\n"},
 		{"# A\ra\r# B\rb", 1, "# B\rb"},
 		{"- # in a list\n\n# A\n\na\n", 0, "# A\n\na\n"},
+		// a lone \r in front matter ends a line, as everywhere
+		{"---\ntitle: a\rb\rc\n---\n# A\n\naaa\n\n# B\n\nbbb\n", 1, "# B\n\nbbb\n"},
+		{"---\r\ntitle: a\r\n---\r\n# A\r\n\r\naaa\r\n# B\r\n", 0, "# A\r\n\r\naaa\r\n"},
 	} {
 		doc := Parse(tc.src, GFM)
 		var h *Node

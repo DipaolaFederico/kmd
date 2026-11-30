@@ -62,7 +62,7 @@ func answer(env Env, o options, s settings) int {
 		return nil
 	})
 	if text.Len() > 0 {
-		opts := s.docOptions(name, docBase(name, false)) // links resolve as the document's
+		opts := s.docOptions(name, docBase(name, false)) // links resolve as the document's (answerSource refuses folders)
 		if _, werr := io.WriteString(env.Stdout, ai.RenderAnswer(text.String(), opts).Text); werr != nil && err == nil {
 			err = werr // a closed pipe: say so, unless the answer failed first
 		}

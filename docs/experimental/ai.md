@@ -198,10 +198,10 @@ stands for its README (one without a README is refused). The question is
 at most 1 KiB, and a longer one is refused rather than cut. They take one
 document (or standard input), and not with `--html`, `--toc`,
 `--follow`, `--slides`, `--notes` or `--view`. With `--section NAME`
-(`-s`) they send only that section, matched as everywhere else in kmd,
-from its heading to the next heading of the same or a higher level, cut
-where the parser found them. The answer is
-printed once complete; Ctrl-C (or `timeout`) gives up sooner.
+(`-s`) they send only that section, matched as everywhere else in kmd:
+from its heading to the next heading of the same or a higher level
+(heading-like lines inside code or HTML blocks do not count). The answer
+is printed once complete; Ctrl-C (or `timeout`) gives up sooner.
 
 The exit status is 0 for a complete answer; 1 when the server cannot be
 reached or fails, writes nothing, or the answer reached `ai-max-tokens` or

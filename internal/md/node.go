@@ -256,11 +256,14 @@ var GFM = Options{Tables: true, Strikethrough: true, Autolinks: true, TaskLists:
 // heading's first line up to the next top-level heading of the same or a
 // higher level, or to the end. The cut is where the parser found the
 // blocks, so a heading-like line inside a code, HTML or list block never
-// starts or ends it.
+// starts or ends it. Unlike Section, it leaves out the footnotes and link
+// definitions written elsewhere in src.
 func SectionSource(src string, heading *Node) string {
 	from := lineOffset(src, heading.startLine)
 	for c := heading.Next; c != nil; c = c.Next {
 		if c.Type == Heading && c.Level <= heading.Level {
+			// a later block starts on a later line; max only keeps a bug
+			// in that from panicking on a hostile document
 			return src[from:max(lineOffset(src, c.startLine), from)]
 		}
 	}

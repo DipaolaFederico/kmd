@@ -78,7 +78,7 @@ func TestChat(t *testing.T) {
 	c.key = "s3cr3t"
 	answer, reasoning, err := collect(context.Background(), c, Request{
 		Model:     "lfm",
-		Messages:  []Message{{"system", "Be brief."}, {"user", "Hi"}},
+		Messages:  []Message{{Role: "system", Content: "Be brief."}, {Role: "user", Content: "Hi"}},
 		MaxTokens: 2048,
 	})
 	if err != nil || answer != "Hola, mundo" || reasoning != "hmm" {

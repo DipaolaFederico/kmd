@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,8 @@ import (
 )
 
 var errAIOff = errors.New("the AI is off: set ai = on in the config file — see kmd --ai-setup")
+
+var errNoVision = errors.New("the local AI's model does not accept images (see kmd --ai-check)")
 
 // redrawEvery bounds how often the growing answer is handed to the viewer,
 // which renders it again whole each time.
@@ -52,6 +55,9 @@ func (a *assistant) Ask(q view.Query) (view.Stream, error) {
 		return nil, a.err
 	}
 	opts := a.answerOptions(q.Path)
+	if q.Image != nil {
+		return a.describe(*q.Image, opts), nil
+	}
 	return func(ctx context.Context, on func(view.Answer)) error {
 		text, about := q.Document, "the document"
 		if !ai.Fits(text) {
@@ -71,6 +77,31 @@ func (a *assistant) Ask(q view.Query) (view.Stream, error) {
 		}
 		return a.stream(ctx, req, view.Answer{About: about}, opts, on)
 	}, nil
+}
+
+// describe describes the image ref, read as kmd reads it to draw it. An
+// image too large, or a model that does not take images, is refused before
+// the request is sent.
+func (a *assistant) describe(ref render.ImageRef, opts func(int) render.Options) view.Stream {
+	return func(ctx context.Context, on func(view.Answer)) error {
+		img, err := ref.Load()
+		if err != nil {
+			return fmt.Errorf("cannot read the image: %w", err)
+		}
+		req, err := ai.Description(img.Data(), img.Format())
+		if err != nil {
+			return err
+		}
+		// asked each time: the server may have been restarted with another model
+		info, err := a.client.Info(ctx)
+		if err != nil {
+			return err
+		}
+		if !info.Vision {
+			return errNoVision
+		}
+		return a.stream(ctx, req, view.Answer{}, opts, on)
+	}
 }
 
 // answerOptions renders an answer about the page at path for a panel cols

@@ -27,6 +27,8 @@ type Page struct {
 
 	// Images are graphics images to draw over blank rows of Lines (slides).
 	Images []render.Placement
+	// ImageRefs locate the document's images, for the Assistant (i).
+	ImageRefs []render.ImageRef
 
 	// Steps holds, for a slide revealed bit by bit (<!-- pause -->), the
 	// number of Lines shown at each step but the last, which shows all.
@@ -99,9 +101,9 @@ type Options struct {
 	// screen is a document ("" = none); a folder page lists itself.
 	Root string
 
-	// Assistant, when set, summarises the page on screen (s) and answers
-	// questions about it (a). It exists only in builds with the
-	// experimental AI (-tags kmdai).
+	// Assistant, when set, summarises the page on screen (s), answers
+	// questions about it (a) and describes its images (i). It exists only
+	// in builds with the experimental AI (-tags kmdai).
 	Assistant Assistant
 }
 

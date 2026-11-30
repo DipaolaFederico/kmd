@@ -269,11 +269,7 @@ func (r *renderer) image(src string) *termimg.Image {
 	if r.loaded == nil {
 		r.loaded = map[string]*termimg.Image{}
 	}
-	load := r.loader.LoadIn
-	if r.opt.AnyImagePath {
-		load = r.loader.Load
-	}
-	img, err := load(src, r.opt.BaseDir)
+	img, err := loadImage(&r.loader, src, r.opt.BaseDir, r.opt.AnyImagePath)
 	if err != nil {
 		img = nil
 	}

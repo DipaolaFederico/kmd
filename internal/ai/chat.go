@@ -10,11 +10,34 @@ import (
 	"io"
 )
 
-// Message is one turn of a conversation with the model. Images (#51) will
-// need OpenAI's array-of-parts form of content instead of a string.
+// Message is one turn of a conversation with the model.
 type Message struct {
-	Role    string `json:"role"` // "system", "user" or "assistant"
-	Content string `json:"content"`
+	Role    string // "system", "user" or "assistant"
+	Content string
+	// Image is a data: URL the model sees before Content ("" = none): one
+	// image per request, as measured in #44.
+	Image string
+}
+
+// MarshalJSON writes content as a string, or with an image in OpenAI's
+// array-of-parts form, which llama.cpp reads too.
+func (m Message) MarshalJSON() ([]byte, error) {
+	type imageURL struct {
+		URL string `json:"url"`
+	}
+	type part struct {
+		Type     string    `json:"type"`
+		Text     string    `json:"text,omitempty"`
+		ImageURL *imageURL `json:"image_url,omitempty"`
+	}
+	var content any = m.Content
+	if m.Image != "" {
+		content = []part{{Type: "image_url", ImageURL: &imageURL{m.Image}}, {Type: "text", Text: m.Content}}
+	}
+	return json.Marshal(struct {
+		Role    string `json:"role"`
+		Content any    `json:"content"`
+	}{m.Role, content})
 }
 
 // Request is a chat completion request. It has no field for tools or

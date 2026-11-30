@@ -1,14 +1,17 @@
 package render
 
 import (
-	"github.com/DipaolaFederico/kmd/internal/testlimit"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/DipaolaFederico/kmd/internal/md"
+	"github.com/DipaolaFederico/kmd/internal/styled"
+	"github.com/DipaolaFederico/kmd/internal/termimg"
+	"github.com/DipaolaFederico/kmd/internal/testlimit"
 )
 
 func TestHasScheme(t *testing.T) {
@@ -313,5 +316,73 @@ func TestBaseURL(t *testing.T) {
 	if !strings.Contains(plain, "g (https://example.com/docs/guide.md#Setup)") ||
 		!strings.Contains(plain, "guide.md (https://example.com/docs/guide.md)") {
 		t.Errorf("plain output: %q", plain)
+	}
+}
+
+// The viewer locates every image, drawn or shown as its alt text, by the
+// lines of its top-level block.
+func TestImageRefs(t *testing.T) {
+	dir := t.TempDir()
+	writePNG(t, dir)
+	src := "# Title\n\nSome text.\n\n![A picture](pic.png)\n\n- item\n- ![Inline *alt*](other.png) in a list\n"
+	for _, o := range []Options{
+		{Width: 60, Navigate: true, BaseDir: dir},                                      // shown as alt text
+		{Width: 60, Navigate: true, BaseDir: dir, Color: true, Images: termimg.Blocks}, // drawn
+	} {
+		res := Render(md.Parse(src, md.GFM), o)
+		lines := strings.Split(res.Text, "\n")
+		if len(res.ImageRefs) != 2 {
+			t.Fatalf("image refs %+v", res.ImageRefs)
+		}
+		pic, other := res.ImageRefs[0], res.ImageRefs[1]
+		if pic.Src != "pic.png" || pic.Alt != "A picture" || other.Src != "other.png" || other.Alt != "Inline alt" {
+			t.Errorf("refs %+v", res.ImageRefs)
+		}
+		if !strings.Contains(styled.Strip(strings.Join(lines[other.Start:other.End+1], "\n"), "\n"), "in a list") ||
+			pic.End >= other.Start || pic.Start <= res.Headings[0].Line {
+			t.Errorf("lines: picture %d–%d, list %d–%d:\n%s", pic.Start, pic.End, other.Start, other.End, res.Text)
+		}
+		if img, err := pic.Load(); err != nil || img.Format() != "png" {
+			t.Errorf("Load: %v", err)
+		}
+	}
+	if res := Render(md.Parse(src, md.GFM), Options{Width: 60}); res.ImageRefs != nil {
+		t.Errorf("refs without Navigate: %+v", res.ImageRefs)
+	}
+}
+
+// Load reads an image only where Render would read it to draw it.
+func TestImageRefLoadIsConfined(t *testing.T) {
+	dir := t.TempDir()
+	pic := writePNG(t, dir)
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	refs := func(o Options) []ImageRef {
+		o.Width, o.Navigate = 60, true
+		return Render(md.Parse("![a](../pic.png) ![b]("+pic+") ![c](https://example.com/x.png)", md.GFM), o).ImageRefs
+	}
+	for _, r := range refs(Options{BaseDir: sub}) {
+		if _, err := r.Load(); err == nil {
+			t.Errorf("%s loaded outside %s", r.Src, sub)
+		}
+	}
+	got := refs(Options{BaseDir: sub, AnyImagePath: true})
+	for i, want := range []bool{true, true, false} { // never the network
+		if _, err := got[i].Load(); (err == nil) != want {
+			t.Errorf("%s with AnyImagePath: err %v", got[i].Src, err)
+		}
+	}
+}
+
+// Images nested in alt text are not located one by one: each would copy
+// the text around it (a hundred deep, a hundred copies of the document).
+func TestImageRefsOfNestedImages(t *testing.T) {
+	text := strings.Repeat("word ", 50000)
+	src := strings.Repeat("![", 100) + text + strings.Repeat("](a.png)", 100)
+	res := Render(md.Parse(src, md.GFM), Options{Width: 60, Navigate: true})
+	if len(res.ImageRefs) != 1 || styled.Width(res.ImageRefs[0].Alt) > maxAltText {
+		t.Fatalf("%d refs, the first's alt %d columns", len(res.ImageRefs), styled.Width(res.ImageRefs[0].Alt))
 	}
 }

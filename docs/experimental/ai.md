@@ -288,36 +288,45 @@ a regular feature (issue #53). This section records the evidence as of
 
 ### Performance
 
-The numbers are from the machine of #44: an Intel Core i9-13900K with an
-NVIDIA RTX 3060 12 GB, running llama.cpp b12651 and LFM3-VL-2B `Q4_0`, with
-`max_tokens` at 3072.
+Everything was measured on one machine, the one of #44: a desktop with an
+Intel Core i9-13900K, 32 GB of RAM and an NVIDIA RTX 3060 12 GB, running
+llama.cpp b12651 and LFM3-VL-2B `Q4_0`, with reasoning on and
+`max_tokens` at 3072. The details are in the sections above and in #44.
+Times are until the answer is complete. "Starts" is the first token of
+the answer, after the model's reasoning.
 
 | Task | CPU-only build | GPU build (Vulkan or CUDA) |
 |---|---|---|
-| Summary of a 1–22 KiB document (`s`) | 15–56 s | 4–11 s |
-| Question, document already cached (`a`) | ~10 s (#44) | 2–11 s; reading the prompt takes 74–84 ms |
-| `kmd --summary`, end to end (4–36 KiB) | — | 6.5–8.5 s |
-| Description of a 320×200 to 960×920 PNG (`i`) | 6–10 s (#44, two images) | 3.5–5.4 s; first event after 30–380 ms |
+| Summary of a whole 1–22 KiB document (`s`) | 15–56 s (starts 11–38 s) | 4–11 s (starts 3–8 s) |
+| Summary of one section, ~200 tokens (#44) | ~8 s (starts ~5 s) | — |
+| Question, document cached (`a`) | ~12 s (#44; starts ~10.5 s) | 2–11 s; the server reads the cached document in under 100 ms |
+| `kmd --summary`, end to end, 4–36 KiB (the 36 KiB one cut to 32) | — | 6.5–8.5 s (measured for #53) |
+| Description of an image (`i`) | 5.8–10.1 s (#44: 900×260 and 785×805 PNGs) | 3.5–5.4 s (320×200 to 960×920 PNGs) |
 
-On a GPU every task is interactive: the answer starts within a second or
-two, and is done in under ten. On a CPU, a summary of a whole document is
-too slow to wait for. A section, a cached question and an image are usable
-there. Most of the wait is the model's reasoning, and #44 showed that
-answers are worse without it.
+Memory: the server uses about 2.5 GB of RAM on a CPU (#44: 2.46 GB after
+loading, 3.05 GB after the runs) and, with a GPU build, 2.2 GB of GPU
+memory and 2.1 GB of RAM. kmd itself does not change:
 
-kmd's own costs do not change:
+- `make perf` stays under 10 ms with a tagged build, `ai = on` or off
+  (p50 5–7 ms on that machine), because a document is rendered the same
+  way.
+- The released flags (`-trimpath -ldflags '-s -w'`) give a 5.2 MiB tagged
+  binary instead of 4.0 MiB. The difference is `internal/ai` (about 1,800
+  lines, and 1,500 of tests), the tagged files of `internal/cli` (about
+  430 lines) and what they link.
 
-- `make perf` stays under 10 ms with `ai = off` (p50 5–7 ms on that
-  machine), because a document is rendered the same way.
-- A tagged binary is 5.2 MB instead of 4.0 MB. The difference is
-  `internal/ai`, about 1,800 lines of code and 1,500 of tests, and the
-  parts of the standard library it links.
-- The viewer redraws a growing answer at most every 100 ms, in under 1 ms
-  each time.
+Two cases do not fit the table. A question that makes the model reason
+at length can reach `ai-max-tokens` with no answer at all (#82: 64 s on
+a GPU that was busy with something else). And with Vulkan, the first
+request after the server started read its prompt more than ten times
+slower (350 tokens/s).
 
-**Good enough?** Yes for a machine with a GPU, which is where the
-reference setup puts the model by itself. On a CPU, only for sections,
-questions and images.
+**Good enough?** On that desktop with its GPU, yes: the answer starts in
+3–8 s and is complete in about 10. On its CPU, a summary of a whole
+document is too slow to wait for, and the rest takes 6–12 s, which is
+usable only when it is worth the wait. Nothing was measured on a laptop,
+on macOS or on another GPU, so this says nothing yet about typical
+hardware.
 
 ### Feedback from real use
 
@@ -331,8 +340,8 @@ while #49–#52 were built. That use found and fixed three problems:
 - a panel that stayed silent while the model reasoned, which now shows a
   spinner and the seconds (#83).
 
-The released binaries do not contain the feature, so nobody else has used
-it. There are no reports from other users, other machines (macOS, a
+The released binaries do not contain the feature, and nobody else has
+used it. There are no reports from other users, other machines (macOS, a
 laptop without a GPU), other models or other servers. Ollama, LM Studio
 and the other OpenAI-compatible servers that #46 had in mind have not
 been tried.
@@ -344,24 +353,36 @@ graduation, with `ai` still `off` by default, the README's "Remote
 documents" and "Security" sections would read:
 
 > kmd never contacts a remote server. With `ai = on`, it talks only to the
-> local AI server you configure, over a Unix socket or loopback
-> (`127.0.0.1`, `::1`), and sends it only the document on screen, or an
-> image of it, when you ask; it never installs, downloads or starts one.
+> local AI server you configure, over a Unix socket or a loopback address
+> (127.0.0.0/8 or `::1`; `localhost` means 127.0.0.1 and is never looked
+> up), and only when you ask: it sends the document you are reading (or,
+> when it is too long, the section on screen), the file or standard input
+> given to `--summary` or `--ask`, your question, or, for `i`, an image
+> file the document references, read with the folder rules kmd follows to
+> draw it, even when it is not drawn. It also reads the key file
+> `ai-key-file`, if there is one, and sends the key to that server. It
+> never installs, downloads or starts a server.
+
+The rule cannot promise *who* the server is. Over loopback TCP, any
+local user who binds the port first, while the server is down, receives
+what kmd sends, the key included (see "Threat model"); kmd does not check
+the owner of a socket outside `$XDG_RUNTIME_DIR` either. The README
+should recommend the default socket on machines shared with other users.
+Checking a socket's owner before connecting is worth doing before
+graduation.
 
 ### The client
 
 kmd keeps its own loopback client (`internal/ai/http.go`, `client.go`)
 rather than `net/http`. The reasons:
 
-- It can reach only a Unix socket or a loopback address. There is no
-  code for TLS, proxies, redirects or DNS that a configuration could
-  turn on.
+- It can reach only a Unix socket or a loopback address, and what it
+  dials is never a host name, so no DNS lookup can happen.
 - Every limit is in one place (time, bytes, line length, header count),
   and the fuzz test covers each parser a response meets.
-- It cannot reuse a connection, follow a redirect or read a proxy from
-  the environment, because that code does not exist. With `net/http`,
-  each of these would be a default to turn off, and to keep off as Go
-  changes.
+- It has no code for TLS, proxies (none is read from the environment),
+  redirects or reused connections. With `net/http`, each of these would
+  be a default to turn off, and to keep off as Go changes.
 
 `net/http` would save the few hundred lines of `http.go` and `client.go`.
 That trade is not worth it while the client is small, fuzzed and limited
@@ -383,20 +404,29 @@ Each part graduates in its own `feat` PR, which is its own minor release
 
 ### Decision
 
-**Keep experimental, for now** (proposed with #53; merging this section
-records it). The code and the limits are ready, and
+**Keep experimental** (2026-11-29). The code and the limits are ready, and
 the numbers are good on a GPU. But the evidence comes from a single user
 on a single machine with a single server. Graduating would change the
 README's central promise about the network for everyone, on the
 strength of that one setup.
 
-Revisit graduation, starting with part 1, once:
+Revisit graduation, starting with part 1, once all of these hold:
 
-- at least one other person has used a tagged build for a few weeks on
-  another machine (ideally a CPU-only laptop and macOS), and reported
-  what they used and what failed; and
-- one other OpenAI-compatible server (Ollama, say) has been tried with
-  `ai-url`, or the docs say that only llama.cpp is supported.
+- at least one other person has used a tagged build for four weeks on
+  another machine (ideally a laptop with no GPU, and macOS), and has
+  reported what they used and what failed, in an issue labelled
+  `experimental-ai`. A tagged build is
+  `go install -tags kmdai github.com/DipaolaFederico/kmd@latest`, or
+  `make build-ai` in a clone;
+- `ai-url` has been tried with one other OpenAI-compatible server
+  (Ollama, say), and what failed has been fixed;
+- kmd checks that a socket outside `$XDG_RUNTIME_DIR` belongs to the user
+  (see "The network rule").
 
-Until then, tagged builds stay available as they are, `make test-ai`
-stays a required check, and nothing in the released binary changes.
+Remove the feature instead if no one outside the project has reported
+using it by 2027-06-01. The tagged code costs CI time and review on
+every change to the viewer.
+
+Until then, tagged builds stay available as they are, the tagged CI job
+("Experimental AI (-tags kmdai)") stays a required check, and nothing in
+the released binary changes.

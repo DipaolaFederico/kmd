@@ -202,6 +202,12 @@ func TestAIViewerSummaryOfASection(t *testing.T) {
 	if prompt := srv.nextPrompt(t); !strings.Contains(prompt, "<document>\n# B\n\nagain\n") || strings.Contains(prompt, "bbb") {
 		t.Errorf("prompt:\n%s", prompt)
 	}
+	// a document's title heading, named with its folder as in the outline
+	page = joinSources([]docSource{{"docs/a.md", "aaa\n"}, {"docs/b.md", "bbb\n"}}, true)
+	_, _ = collect(t, context.Background(), opt.Assistant, view.Query{Document: page, Section: &view.SectionRef{Heading: "docs/a.md"}, OnlySection: true})
+	if prompt := srv.nextPrompt(t); !strings.Contains(prompt, "aaa") || strings.Contains(prompt, "bbb") {
+		t.Errorf("prompt:\n%s", prompt)
+	}
 	// one that is gone is not replaced by the document
 	if _, err := collect(t, context.Background(), opt.Assistant, view.Query{Document: "# Big\n", Section: &view.SectionRef{Heading: "Gone"}, OnlySection: true}); !errors.Is(err, errNoSection) {
 		t.Errorf("err %v", err)

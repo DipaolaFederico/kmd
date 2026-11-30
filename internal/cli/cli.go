@@ -719,7 +719,9 @@ func renderFiles(env Env, o options, s settings, in *sources) output {
 type docSource struct{ name, src string }
 
 // joinSources is the source of a page made of docs: with titles, each
-// the heading renderFiles writes before a document when there are several.
+// a heading before a document when there are several, with the text of the
+// page's heading for it (displayName, as in the outline), by which the
+// assistant finds its section.
 func joinSources(docs []docSource, titled bool) string {
 	if len(docs) == 1 && !titled {
 		return docs[0].src
@@ -727,7 +729,7 @@ func joinSources(docs []docSource, titled bool) string {
 	var b strings.Builder
 	for _, d := range docs {
 		b.WriteString("# ")
-		b.WriteString(fileTitle(d.name)) // as renderFiles titles it
+		b.WriteString(mdEscape(displayName(d.name))) // literal text, never Markdown
 		b.WriteString("\n\n")
 		b.WriteString(d.src)
 		b.WriteString("\n\n")

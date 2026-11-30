@@ -1290,7 +1290,8 @@ func TestViewerPageSource(t *testing.T) {
 		headings int
 	}{
 		{[]string{a}, "# A\n\ntext\n", 1},
-		{[]string{a, b}, "# a\\.md\n\n# A\n\ntext\n\n\n# b\\.md\n\n## B\n\n\n", 4},
+		// titled with the path, as the outline's headings
+		{[]string{a, b}, "# " + mdEscape(a) + "\n\n# A\n\ntext\n\n\n# " + mdEscape(b) + "\n\n## B\n\n\n", 4},
 		{[]string{"--section", "A", a}, "", 1},
 	} {
 		run(t, viewer, append([]string{"--view"}, tc.args...)...)

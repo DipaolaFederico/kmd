@@ -172,18 +172,45 @@ func TestAIViewerSummaryOfASection(t *testing.T) {
 	doc := writeFile(t, "doc.md", "# Big\n")
 	opt := viewerOptions(t, "ai = on\nai-url = "+srv.url+"\n", doc)
 	long := strings.Repeat("filler line\n", 4000) // over 32 KiB
-	section := func() (string, string) { return "## Part\n\nshort", "Part" }
-	got, err := collect(t, context.Background(), opt.Assistant, view.Query{Document: "# Big\n\n" + long, Section: section})
+	got, err := collect(t, context.Background(), opt.Assistant, view.Query{Document: "# Big\n\n" + long + "## Part\n\nshort\n", Section: &view.SectionRef{Heading: "Part"}})
 	if err != nil || got[0].About != "“Part”" {
 		t.Errorf("about %q, err %v", got[0].About, err)
 	}
-	if prompt := srv.nextPrompt(t); !strings.Contains(prompt, "<document>\n## Part\n\nshort\n</document>") {
+	if prompt := srv.nextPrompt(t); !strings.Contains(prompt, "<document>\n## Part\n\nshort\n\n</document>") {
 		t.Errorf("prompt:\n%s", prompt)
 	}
-	none := func() (string, string) { return "", "" } // above the first heading
-	got, _ = collect(t, context.Background(), opt.Assistant, view.Query{Document: long + long, Section: none})
+	got, _ = collect(t, context.Background(), opt.Assistant, view.Query{Document: long + long}) // above the first heading
 	if got[0].About != "the document (its first 32 KiB)" {
 		t.Errorf("about %q", got[0].About)
+	}
+	_ = srv.nextPrompt(t)
+	// a section chosen in the outline is sent though the document fits
+	got, _ = collect(t, context.Background(), opt.Assistant, view.Query{Document: "# Big\n\nintro\n\n## Part\n\nshort\n", Section: &view.SectionRef{Heading: "Part"}, OnlySection: true})
+	if got[0].About != "“Part”" {
+		t.Errorf("about %q", got[0].About)
+	}
+	if prompt := srv.nextPrompt(t); !strings.Contains(prompt, "<document>\n## Part\n\nshort\n\n</document>") || strings.Contains(prompt, "intro") {
+		t.Errorf("prompt:\n%s", prompt)
+	}
+	// on a page of two documents, the second with front matter, which
+	// the joined source parses as a heading "title: x": found by its text
+	page := joinSources([]docSource{{"a.md", "# A\n\naaa\n"}, {"b.md", "---\ntitle: x\n---\n# B\n\nbbb\n\n# B\n\nagain\n"}}, false)
+	got, _ = collect(t, context.Background(), opt.Assistant, view.Query{Document: page, Section: &view.SectionRef{Heading: "B", Nth: 1}, OnlySection: true})
+	if got[0].About != "“B”" {
+		t.Errorf("about %q", got[0].About)
+	}
+	if prompt := srv.nextPrompt(t); !strings.Contains(prompt, "<document>\n# B\n\nagain\n") || strings.Contains(prompt, "bbb") {
+		t.Errorf("prompt:\n%s", prompt)
+	}
+	// a document's title heading, named with its folder as in the outline
+	page = joinSources([]docSource{{"docs/a.md", "aaa\n"}, {"docs/b.md", "bbb\n"}}, true)
+	_, _ = collect(t, context.Background(), opt.Assistant, view.Query{Document: page, Section: &view.SectionRef{Heading: "docs/a.md"}, OnlySection: true})
+	if prompt := srv.nextPrompt(t); !strings.Contains(prompt, "aaa") || strings.Contains(prompt, "bbb") {
+		t.Errorf("prompt:\n%s", prompt)
+	}
+	// one that is gone is not replaced by the document
+	if _, err := collect(t, context.Background(), opt.Assistant, view.Query{Document: "# Big\n", Section: &view.SectionRef{Heading: "Gone"}, OnlySection: true}); !errors.Is(err, errNoSection) {
+		t.Errorf("err %v", err)
 	}
 }
 

@@ -6,7 +6,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -22,8 +21,6 @@ type fakeAssistant struct {
 	parts   chan Answer
 	end     chan error
 	ctxDone chan struct{} // receives once per stream that saw its context cancelled
-	mu      sync.Mutex    // guards section: a cancelled stream may still run beside the next
-	section [2]string     // what Query.Section returned, read by the stream
 }
 
 func newFakeAssistant() *fakeAssistant {
@@ -36,12 +33,6 @@ func (f *fakeAssistant) Ask(q Query) (Stream, error) {
 		return nil, f.err
 	}
 	return func(ctx context.Context, on func(Answer)) error {
-		if q.Section != nil { // nil for an image
-			src, heading := q.Section()
-			f.mu.Lock()
-			f.section = [2]string{src, heading}
-			f.mu.Unlock()
-		}
 		for {
 			select {
 			case a := <-f.parts:
@@ -126,14 +117,10 @@ func TestSummaryPanelStreams(t *testing.T) {
 	if s := stripEscapes(h.screen()); !strings.Contains(s, "waiting for the local AI") {
 		t.Errorf("no waiting state:\n%s", s)
 	}
-	h.sendAnswer(t, f, Answer{About: "the document", Thinking: true})
-	f.mu.Lock()
-	sec, heading := f.section[0], f.section[1]
-	f.mu.Unlock()
-	if heading != "Mapa" || !strings.HasPrefix(sec, "## Mapa\n") ||
-		strings.Contains(sec, "filler") {
-		t.Errorf("section: heading %q, source %q…", heading, sec[:min(len(sec), 30)])
+	if q.Section == nil || *q.Section != (SectionRef{Heading: "Mapa"}) || q.OnlySection { // "Mapa", sent only if the document is too long
+		t.Errorf("query: section %+v, only %v", q.Section, q.OnlySection)
 	}
+	h.sendAnswer(t, f, Answer{About: "the document", Thinking: true})
 	if s := stripEscapes(h.screen()); !strings.Contains(s, " Summary of the document · ") || !strings.Contains(s, " thinking… 0 s ─") {
 		t.Errorf("no thinking state:\n%s", s)
 	}
@@ -352,6 +339,76 @@ func TestAskPanelStreams(t *testing.T) {
 	}
 }
 
+// In the outline, s and a ask about the section under the cursor, though
+// the document would fit, and close the outline.
+func TestOutlineAsksAboutASection(t *testing.T) {
+	h, f := assistHarness(t)
+	h.keys("t", "j", "s") // the outline opens on "Index"; j moves to "Mapa"
+	if h.outline || len(f.queries) != 1 || f.queries[0].Section == nil || *f.queries[0].Section != (SectionRef{Heading: "Mapa"}) || !f.queries[0].OnlySection ||
+		f.queries[0].Question != "" || h.panel.kind != summaryPanel {
+		t.Fatalf("s in the outline: outline %v, queries %+v", h.outline, f.queries)
+	}
+
+	h.keys("t", "j", "a")
+	h.typeText("Dónde?")
+	h.keys("enter")
+	cancelled(t, f)
+	if h.outline || len(f.queries) != 2 || f.queries[1].Section == nil || *f.queries[1].Section != (SectionRef{Heading: "Mapa"}) || !f.queries[1].OnlySection ||
+		f.queries[1].Question != "Dónde?" {
+		t.Fatalf("a in the outline: outline %v, queries %+v", h.outline, f.queries)
+	}
+	// a question begun in the outline and dropped leaves a on the page
+	// asking about the page
+	h.keys("t", "a", "esc", "a")
+	h.typeText("Y?")
+	h.keys("enter")
+	cancelled(t, f)
+	if len(f.queries) != 3 || f.queries[2].OnlySection {
+		t.Fatalf("a on the page: queries %+v", f.queries)
+	}
+	// a page reloaded with fewer headings while the question was typed:
+	// the page is asked about
+	h.keys("t", "j", "a")
+	h.typeText("Z?")
+	h.page.Headings = h.page.Headings[:1]
+	h.keys("enter")
+	cancelled(t, f)
+	if len(f.queries) != 4 || f.queries[3].OnlySection {
+		t.Fatalf("after a reload: queries %+v", f.queries)
+	}
+}
+
+// A section is named by its heading's text and how many before it share
+// it, which the page's source, parsed again, may count otherwise.
+func TestSectionRef(t *testing.T) {
+	m := &model{page: &Page{Headings: []render.Heading{{Text: "A"}, {Text: "Notes"}, {Text: "B"}, {Text: "Notes"}}}}
+	if got := m.sectionRef(3); *got != (SectionRef{Heading: "Notes", Nth: 1}) {
+		t.Errorf("sectionRef(3) = %+v", *got)
+	}
+	if m.sectionRef(-1) != nil {
+		t.Error("above the first heading: not nil")
+	}
+}
+
+// s in the outline needs a Markdown source, as s does.
+func TestOutlineSummaryNeedsASource(t *testing.T) {
+	h, f := assistHarness(t)
+	h.page.Source = ""
+	h.keys("t", "s")
+	if h.outline || len(f.queries) != 0 || h.msg != "no Markdown source to summarise here" {
+		t.Errorf("outline %v, queries %d, msg %q", h.outline, len(f.queries), h.msg)
+	}
+}
+
+// Without an assistant, s and a in the outline do nothing.
+func TestOutlineWithoutAnAssistant(t *testing.T) {
+	h := newHarness(t, fixture(t))
+	h.keys("t", "s", "a")
+	if !h.outline || h.panel != nil || h.prompt != "" {
+		t.Errorf("outline %v, panel %v, prompt %q", h.outline, h.panel != nil, h.prompt)
+	}
+}
+
 func TestAskPrompt(t *testing.T) {
 	h, f := assistHarness(t)
 	h.keys("a")
@@ -397,34 +454,6 @@ func TestAskPrompt(t *testing.T) {
 	h.keys("a")
 	if h.prompt != "" || h.msg != "" {
 		t.Errorf("without an assistant: prompt %q, msg %q", h.prompt, h.msg)
-	}
-}
-
-func TestSourceSection(t *testing.T) {
-	src := "intro\n\n# One\n\ntext\n\n## Two\n\n```\n# not a heading\n```\n\nTwo b\n-----\n\nmore\n\n" +
-		"Three\n=====\n\nlast\n"
-	for n, want := range []string{
-		"# One\n\ntext\n\n## Two\n\n```\n# not a heading\n```\n\nTwo b\n-----\n\nmore\n\n",
-		"## Two\n\n```\n# not a heading\n```\n\n",
-		"Two b\n-----\n\nmore\n\n",
-		"Three\n=====\n\nlast\n",
-		"",
-	} {
-		if got := sourceSection(src, n); got != want {
-			t.Errorf("section %d = %q, want %q", n, got, want)
-		}
-	}
-	for src, want := range map[string]string{
-		"# Only":                            "# Only",          // no newline
-		"---\ntitle: x\n---\n# A\n":         "# A\n",           // front matter is not a heading
-		"---\nno colon\n---\n# A\n":         "no colon\n---\n", // a rule after a setext text
-		"# A\n---\n# B\n":                   "# A\n---\n",      // "---" after a heading is a rule
-		"T\n===\n===\n# Next\n":             "T\n===\n===\n",
-		"---\r\nk: v\r\n...\r\nText\n===\n": "Text\n===\n",
-	} {
-		if got := sourceSection(src, 0); got != want {
-			t.Errorf("first section of %q = %q, want %q", src, got, want)
-		}
 	}
 }
 

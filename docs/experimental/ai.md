@@ -111,6 +111,11 @@ held; `Esc` closes the prompt and sends nothing. Each question is asked on
 its own: the model does not see earlier questions or answers. `s` over an
 answer asks for the summary instead.
 
+In the outline (`t`), `s` and `a` do the same for the section under the
+cursor, whatever the document's length: the outline closes and the panel
+says which section the answer is about. Opening the outline puts the
+cursor on the section at the top of the screen, so `t` `s` summarises it.
+
 `i` describes an image: the one in the same block as the selected link
 (`Tab`), else the first image on screen (images in footnotes are left
 out), whether it is drawn or shown as its alt text. The panel's title is
@@ -180,6 +185,7 @@ viewer (these flags are not in `--help` or the completions either):
 ```sh
 kmd --summary README.md
 kmd --ask "How do I install it?" README.md
+kmd --summary --section Security README.md
 curl -fsSL https://example.com/README.md | kmd --summary -c never
 ```
 
@@ -191,8 +197,11 @@ short, as in the viewer, and a line on standard error says so; a folder
 stands for its README (one without a README is refused). The question is
 at most 1 KiB, and a longer one is refused rather than cut. They take one
 document (or standard input), and not with `--html`, `--toc`,
-`--section`, `--follow`, `--slides`, `--notes` or `--view`. The answer is
-printed once complete; Ctrl-C (or `timeout`) gives up sooner.
+`--follow`, `--slides`, `--notes` or `--view`. With `--section NAME`
+(`-s`) they send only that section, matched as everywhere else in kmd:
+from its heading to the next heading of the same or a higher level
+(heading-like lines inside code or HTML blocks do not count). The answer
+is printed once complete; Ctrl-C (or `timeout`) gives up sooner.
 
 The exit status is 0 for a complete answer; 1 when the server cannot be
 reached or fails, writes nothing, or the answer reached `ai-max-tokens` or

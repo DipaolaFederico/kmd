@@ -136,3 +136,43 @@ func TestStripDirectives(t *testing.T) {
 		t.Errorf("stripped: %q", got)
 	}
 }
+
+func TestSectionSource(t *testing.T) {
+	for _, tc := range []struct {
+		src  string
+		n    int // the n-th top-level heading
+		want string
+	}{
+		{"# A\n\na\n\n## B\n\nb\n\n### C\n\nc\n\n## D\n\nd\n", 1, "## B\n\nb\n\n### C\n\nc\n\n"},
+		{"# A\n\na\n\n## B\n\nb\n", 1, "## B\n\nb\n"}, // the last runs to the end
+		{"# A\n\nSet up\nin two\n------\n\nrun\n\nNext\n====\n", 1, "Set up\nin two\n------\n\nrun\n\n"},
+		// heading-like lines in HTML, code and comments neither start nor end it
+		{"<div>\n# Real\n</div>\n\n# Real\n\nbody\n\n```\n# not\n```\n\n<!--\n# hidden\n-->\n# End\n", 0,
+			"# Real\n\nbody\n\n```\n# not\n```\n\n<!--\n# hidden\n-->\n"},
+		{"---\ntitle: x\n---\n# A\n\na\n# B\n", 0, "# A\n\na\n"},
+		{"# A\r\n\r\na\r\n# B\r\n", 1, "# B\r\n"},
+		{"# A\ra\r# B\rb", 1, "# B\rb"},
+		{"- # in a list\n\n# A\n\na\n", 0, "# A\n\na\n"},
+		// a lone \r in front matter ends a line, as everywhere
+		{"---\ntitle: a\rb\rc\n---\n# A\n\naaa\n\n# B\n\nbbb\n", 1, "# B\n\nbbb\n"},
+		{"---\r\ntitle: a\r\n---\r\n# A\r\n\r\naaa\r\n# B\r\n", 0, "# A\r\n\r\naaa\r\n"},
+	} {
+		doc := Parse(tc.src, GFM)
+		var h *Node
+		for c, i := doc.FirstChild, 0; c != nil; c = c.Next {
+			if c.Type == Heading {
+				if i == tc.n {
+					h = c
+					break
+				}
+				i++
+			}
+		}
+		if h == nil {
+			t.Fatalf("%q: no heading %d", tc.src, tc.n)
+		}
+		if got := SectionSource(tc.src, h); got != tc.want {
+			t.Errorf("%q, heading %d:\n got %q\nwant %q", tc.src, tc.n, got, tc.want)
+		}
+	}
+}

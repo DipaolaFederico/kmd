@@ -251,6 +251,43 @@ const MaxInput = 16 << 20
 var GFM = Options{Tables: true, Strikethrough: true, Autolinks: true, TaskLists: true, Footnotes: true, Alerts: true,
 	Math: true, FrontMatter: true, Emoji: true, WikiLinks: true}
 
+// SectionSource returns the part of src, which doc was parsed from, that
+// holds the section of heading, one of doc's top-level headings: from the
+// heading's first line up to the next top-level heading of the same or a
+// higher level, or to the end. The cut is where the parser found the
+// blocks, so a heading-like line inside a code, HTML or list block never
+// starts or ends it. Unlike Section, it leaves out the footnotes and link
+// definitions written elsewhere in src.
+func SectionSource(src string, heading *Node) string {
+	from := lineOffset(src, heading.startLine)
+	for c := heading.Next; c != nil; c = c.Next {
+		if c.Type == Heading && c.Level <= heading.Level {
+			// a later block starts on a later line; max only keeps a bug
+			// in that from panicking on a hostile document
+			return src[from:max(lineOffset(src, c.startLine), from)]
+		}
+	}
+	return src[from:]
+}
+
+// lineOffset returns the offset in src of its line n (1-based), counting
+// lines as Parse does: each ends at "\n", "\r\n" or "\r". Past the last
+// line it is len(src).
+func lineOffset(src string, n int) int {
+	off := 0
+	for line := 1; line < n; line++ {
+		i := strings.IndexAny(src[off:], "\r\n")
+		if i < 0 {
+			return len(src)
+		}
+		off += i + 1
+		if src[off-1] == '\r' && off < len(src) && src[off] == '\n' {
+			off++
+		}
+	}
+	return off
+}
+
 // Section moves the part of doc that starts at the first top-level heading
 // for which match is true into a new document: that heading and every block
 // up to the next heading of the same or a higher level. Footnote

@@ -139,6 +139,7 @@ type model struct {
 	help    bool
 	prompt  string // the open prompt's label (searchPrompt, askPrompt), "" = none
 	input   []rune
+	askAt   int // the heading the question typed is about (a in the outline); -1: the page
 	query   string
 	matches []match
 	cur     int // current match

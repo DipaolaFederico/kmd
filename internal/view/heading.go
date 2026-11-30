@@ -6,8 +6,8 @@ import "bytes"
 // to how the renderer sees them: ATX and setext headings outside front
 // matter and fenced code, in the order of Page.Headings. It does not parse
 // HTML blocks, lists or quotes, so a heading-like line inside an HTML block
-// counts and a heading inside a list item may not: the text search and the
-// summary of a section accept that.
+// counts and a heading inside a list item may not: the text search
+// accepts that.
 type headingScanner struct {
 	skip  int    // lines of front matter still to skip
 	fence byte   // the fence of the code block the scan is in (0: none)

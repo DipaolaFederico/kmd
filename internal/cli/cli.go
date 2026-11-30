@@ -719,7 +719,9 @@ func renderFiles(env Env, o options, s settings, in *sources) output {
 type docSource struct{ name, src string }
 
 // joinSources is the source of a page made of docs: with titles, each
-// the heading renderFiles writes before a document when there are several.
+// a heading before a document when there are several, with the text of the
+// page's heading for it (displayName, as in the outline), by which the
+// assistant finds its section.
 func joinSources(docs []docSource, titled bool) string {
 	if len(docs) == 1 && !titled {
 		return docs[0].src
@@ -727,7 +729,7 @@ func joinSources(docs []docSource, titled bool) string {
 	var b strings.Builder
 	for _, d := range docs {
 		b.WriteString("# ")
-		b.WriteString(fileTitle(d.name)) // as renderFiles titles it
+		b.WriteString(mdEscape(displayName(d.name))) // literal text, never Markdown
 		b.WriteString("\n\n")
 		b.WriteString(d.src)
 		b.WriteString("\n\n")
@@ -836,19 +838,37 @@ func sectionOf(doc *md.Node, name, sec string) (*md.Node, error) {
 	return doc, nil
 }
 
-// section extracts the section under the heading named q: the heading whose
-// anchor is q (with or without '#'), else the first heading whose text
-// contains q, ignoring case.
+// section extracts the section under the heading named q (see
+// sectionHeading).
 func section(doc *md.Node, q string) *md.Node {
-	slug := render.Slug(strings.TrimPrefix(q, "#"))
-	if sec := md.Section(doc, func(h *md.Node) bool { return render.Slug(md.PlainText(h)) == slug }); sec != nil {
-		return sec
-	}
-	lq := strings.ToLower(strings.TrimSpace(q))
-	if lq == "" {
+	h := sectionHeading(doc, q)
+	if h == nil {
 		return nil
 	}
-	return md.Section(doc, func(h *md.Node) bool { return strings.Contains(strings.ToLower(md.PlainText(h)), lq) })
+	return md.Section(doc, func(c *md.Node) bool { return c == h })
+}
+
+// sectionHeading returns the top-level heading of doc named q, leaving doc
+// as it is: the heading whose anchor is q (with or without '#'), else the
+// first heading whose text contains q, ignoring case. It returns nil when
+// none is.
+func sectionHeading(doc *md.Node, q string) *md.Node {
+	slug := render.Slug(strings.TrimPrefix(q, "#"))
+	lq := strings.ToLower(strings.TrimSpace(q))
+	var byText *md.Node
+	for c := doc.FirstChild; c != nil; c = c.Next {
+		if c.Type != md.Heading {
+			continue
+		}
+		text := md.PlainText(c)
+		if render.Slug(text) == slug {
+			return c
+		}
+		if byText == nil && lq != "" && strings.Contains(strings.ToLower(text), lq) {
+			byText = c
+		}
+	}
+	return byText
 }
 
 func displayName(name string) string {

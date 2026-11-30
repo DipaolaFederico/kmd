@@ -16,6 +16,9 @@ see CONTRIBUTING.md ("Changelog") for how to add one.
   or its answer about it, without the viewer; see docs/experimental/ai.md.
 - Experimental: in builds made with `-tags kmdai`, `i` in the viewer has
   the local AI describe the selected image, or the first one on screen.
+- Experimental: in builds made with `-tags kmdai`, `--summary` and `--ask`
+  take `--section`, and `s` and `a` in the outline (`t`) ask about the
+  section under the cursor.
 
 ## [0.18.0] - 2026-11-29
 

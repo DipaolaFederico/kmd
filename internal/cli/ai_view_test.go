@@ -185,6 +185,15 @@ func TestAIViewerSummaryOfASection(t *testing.T) {
 	if got[0].About != "the document (its first 32 KiB)" {
 		t.Errorf("about %q", got[0].About)
 	}
+	_ = srv.nextPrompt(t)
+	// a section chosen in the outline is sent though the document fits
+	got, _ = collect(t, context.Background(), opt.Assistant, view.Query{Document: "# Big\n\n## Part\n\nshort", Section: section, OnlySection: true})
+	if got[0].About != "“Part”" {
+		t.Errorf("about %q", got[0].About)
+	}
+	if prompt := srv.nextPrompt(t); !strings.Contains(prompt, "<document>\n## Part\n\nshort\n</document>") {
+		t.Errorf("prompt:\n%s", prompt)
+	}
 }
 
 // Cancelling a summary while the server is still working closes the

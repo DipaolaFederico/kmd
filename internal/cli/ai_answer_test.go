@@ -63,6 +63,31 @@ func TestAIAsk(t *testing.T) {
 	}
 }
 
+// --section sends only that section's source, from a file or stdin.
+func TestAISummaryOfASection(t *testing.T) {
+	srv := newFakeServer(t, func(w *bufio.Writer) {
+		event(w, `{"content":"Run make."}`)
+		_, _ = w.WriteString("data: [DONE]\n\n")
+	})
+	src := "---\ntitle: x\n---\n# Doc\n\nintro\n\nSet up\n------\n\nrun make\n\n### Linux\n\napt\n\n## Use\n\nkmd file\n"
+	doc := writeFile(t, "doc.md", src)
+	for _, tc := range []struct {
+		stdin string
+		args  []string
+	}{
+		{"", []string{"--summary", "-s", "set up", doc}},
+		{src, []string{"--ask", "How?", "--section", "#set-up"}},
+	} {
+		r := answerRun(t, srv.url, tc.stdin, tc.args...)
+		if r.code != 0 || r.errOut != "" || !strings.Contains(r.out, "Run make.") {
+			t.Errorf("%q: code %d, stdout %q, stderr %q", tc.args, r.code, r.out, r.errOut)
+		}
+		if prompt := srv.nextPrompt(t); !strings.Contains(prompt, "<document>\nSet up\n------\n\nrun make\n\n### Linux\n\napt\n\n\n</document>") {
+			t.Errorf("%q: prompt:\n%s", tc.args, prompt)
+		}
+	}
+}
+
 // A long document is cut as in the viewer, and the user is told.
 func TestAISummaryOfALongDocument(t *testing.T) {
 	srv := newFakeServer(t, func(w *bufio.Writer) {
@@ -112,13 +137,15 @@ func TestAIAnswerErrors(t *testing.T) {
 		{none, "", []string{"--summary", "--ask", "why?", doc}, 2, "used one at a time"},
 		{none, "", []string{"--summary", "--ai-check"}, 2, "used one at a time"},
 		{none, "", []string{"--summary", "--toc", doc}, 2, "cannot be combined with"},
-		{none, "", []string{"--ask", "why?", "-s", "Doc", doc}, 2, "cannot be combined with"},
 		{none, "", []string{"--summary", "--html", doc}, 2, "cannot be combined with"},
 		{none, "", []string{"--summary", "-f", doc}, 2, "cannot be combined with"},
 		{none, "", []string{"--summary", "--view", doc}, 2, "cannot be combined with"},
 		{"http://example.com", "", []string{"--summary", doc}, 2, `kmd: ai-url "http://example.com"`},
 		{none, "", []string{"--summary", filepath.Join(t.TempDir(), "missing.md")}, 1, "no such file"},
 		{none, "", []string{"--summary", folder}, 1, "is a folder without a README"},
+		{none, "", []string{"--summary", "-s", "nope", doc}, 1, `doc.md: no section matching "nope"`},
+		// the cut would start at the heading-like line in the HTML block
+		{none, "<div>\n# Fake\n</div>\n\n# Real\n", []string{"--summary", "-s", "real"}, 1, "cannot find where the section"},
 	} {
 		r := answerRun(t, tc.url, tc.stdin, tc.args...)
 		if r.code != tc.code || r.out != "" || !strings.Contains(r.errOut, tc.want) {

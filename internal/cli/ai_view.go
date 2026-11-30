@@ -46,8 +46,8 @@ type assistant struct {
 }
 
 // Ask summarises, or answers q.Question about, the whole document when it
-// fits in a request, else the section on screen (or the document cut
-// short, above the first heading). Questions about the same text share the
+// fits in a request and q.OnlySection is not set, else the section on
+// screen or chosen (or the document cut short, above the first heading). Questions about the same text share the
 // request's prefix with each other and with its summary, so the server's
 // prompt cache spares a follow-up reading the text again.
 func (a *assistant) Ask(q view.Query) (view.Stream, error) {
@@ -60,7 +60,7 @@ func (a *assistant) Ask(q view.Query) (view.Stream, error) {
 	}
 	return func(ctx context.Context, on func(view.Answer)) error {
 		text, about := q.Document, "the document"
-		if !ai.Fits(text) {
+		if q.OnlySection || !ai.Fits(text) {
 			if src, heading := q.Section(); src != "" {
 				text, about = src, "“"+heading+"”"
 			}

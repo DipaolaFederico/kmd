@@ -43,11 +43,15 @@ type Stream func(ctx context.Context, on func(Answer)) error
 type Query struct {
 	Path     string // the page's file ("" = the documents kmd started with)
 	Document string // Page.Source
-	// Section returns the source of the section at the top of the screen
-	// and its heading ("" before the first heading): what to send when
-	// Document is too long. It scans the whole document, so the stream
-	// calls it, off the viewer's loop.
+	// Section returns the source of the section at the top of the screen,
+	// or of the one chosen in the outline, and its heading ("" before the
+	// first heading): what to send when Document is too long, or always
+	// with OnlySection. It scans the whole document, so the stream calls
+	// it, off the viewer's loop.
 	Section func() (src, heading string)
+	// OnlySection asks about Section even when Document fits: the user
+	// chose the section in the outline.
+	OnlySection bool
 	// Question is what the user asked; "" asks for a summary.
 	Question string
 	// Image, when set, asks for a description of that image instead: the
@@ -106,27 +110,49 @@ func (m *model) toggleSummary() {
 	}
 }
 
-// openAsk opens the prompt for a question about the page (a).
-func (m *model) openAsk() {
+// openAsk opens the prompt for a question about the page (a), or, when
+// outline is set, about the section under the outline's cursor.
+func (m *model) openAsk(outline bool) {
 	if m.page.Source == "" {
 		m.msg = "no Markdown source to ask about here"
 		return
 	}
-	m.prompt, m.input = askPrompt, nil
+	m.prompt, m.input, m.askOutline = askPrompt, nil, outline
+}
+
+// askSection summarises (s), or opens the prompt for a question (a) about,
+// the section under the outline's cursor, and closes the outline.
+func (m *model) askSection(question bool) {
+	m.outline = false
+	switch {
+	case question:
+		m.openAsk(true)
+	case m.page.Source == "":
+		m.msg = "no Markdown source to summarise here"
+	default:
+		m.askAbout("", m.ocur, true)
+	}
 }
 
 // ask asks the assistant about the page on screen, which has a source,
 // for a summary when question is "", and shows the answer in the panel.
-func (m *model) ask(question string) {
-	src, heading, top := m.page.Source, "", m.section()
+func (m *model) ask(question string) { m.askAbout(question, m.section(), false) }
+
+// askAbout asks the assistant about the page, or the section of heading
+// top (-1: none) when the page is too long or only is set.
+func (m *model) askAbout(question string, top int, only bool) {
+	src, heading := m.page.Source, ""
+	if top >= len(m.page.Headings) {
+		top = -1 // the page was reloaded with fewer headings while the question was typed
+	}
 	if top >= 0 {
 		heading = m.page.Headings[top].Text // read now: the page may change while the stream runs
 	}
-	run, err := m.opt.Assistant.Ask(Query{Path: m.path, Document: src, Question: question, Section: func() (string, string) {
+	run, err := m.opt.Assistant.Ask(Query{Path: m.path, Document: src, Question: question, OnlySection: only && top >= 0, Section: func() (string, string) {
 		if top < 0 {
 			return "", ""
 		}
-		return sourceSection(src, top), heading
+		return SourceSection(src, top), heading
 	}})
 	if err != nil {
 		m.msg = errText(err)
@@ -377,10 +403,10 @@ func (s *panel) title() string {
 	}
 }
 
-// sourceSection returns the source of the n-th heading's section (0-based,
+// SourceSection returns the source of the n-th heading's section (0-based,
 // in the order of Page.Headings): from the heading to the next one of the
 // same or a higher level, or "" when the source has no n-th heading.
-func sourceSection(src string, n int) string {
+func SourceSection(src string, n int) string {
 	data := []byte(src) // the scanner reads bytes, like the text search
 	hs := newHeadingScanner(data)
 	start, level, seen := -1, 0, 0

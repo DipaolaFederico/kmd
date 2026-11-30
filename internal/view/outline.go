@@ -60,6 +60,10 @@ func (m *model) handleOutline(k key) {
 	case "enter", "l", "right":
 		m.outline = false
 		m.gotoHeading(m.ocur, true)
+	case "s", "a":
+		if m.opt.Assistant != nil {
+			m.askSection(name == "a")
+		}
 	case "mouse":
 		m.outlineMouse(k)
 	}

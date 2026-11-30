@@ -352,6 +352,48 @@ func TestAskPanelStreams(t *testing.T) {
 	}
 }
 
+// In the outline, s and a ask about the section under the cursor, though
+// the document would fit, and close the outline.
+func TestOutlineAsksAboutASection(t *testing.T) {
+	h, f := assistHarness(t)
+	h.keys("t", "j", "s") // the outline opens on "Index"; j moves to "Mapa"
+	if h.outline || len(f.queries) != 1 || !f.queries[0].OnlySection || f.queries[0].Question != "" || h.panel.kind != summaryPanel {
+		t.Fatalf("s in the outline: outline %v, queries %+v", h.outline, f.queries)
+	}
+	h.sendAnswer(t, f, Answer{About: "“Mapa”"})
+	f.mu.Lock()
+	sec, heading := f.section[0], f.section[1]
+	f.mu.Unlock()
+	if heading != "Mapa" || !strings.HasPrefix(sec, "## Mapa\n") {
+		t.Errorf("section: heading %q, source %q…", heading, sec[:min(len(sec), 30)])
+	}
+
+	h.keys("t", "a")
+	h.typeText("Dónde?")
+	h.keys("enter")
+	cancelled(t, f)
+	if h.outline || len(f.queries) != 2 || !f.queries[1].OnlySection || f.queries[1].Question != "Dónde?" {
+		t.Fatalf("a in the outline: outline %v, queries %+v", h.outline, f.queries)
+	}
+	// a on the page asks about the document again
+	h.keys("a")
+	h.typeText("Y?")
+	h.keys("enter")
+	cancelled(t, f)
+	if len(f.queries) != 3 || f.queries[2].OnlySection {
+		t.Fatalf("a on the page: queries %+v", f.queries)
+	}
+}
+
+// Without an assistant, s and a in the outline do nothing.
+func TestOutlineWithoutAnAssistant(t *testing.T) {
+	h := newHarness(t, fixture(t))
+	h.keys("t", "s", "a")
+	if !h.outline || h.panel != nil || h.prompt != "" {
+		t.Errorf("outline %v, panel %v, prompt %q", h.outline, h.panel != nil, h.prompt)
+	}
+}
+
 func TestAskPrompt(t *testing.T) {
 	h, f := assistHarness(t)
 	h.keys("a")
@@ -410,7 +452,7 @@ func TestSourceSection(t *testing.T) {
 		"Three\n=====\n\nlast\n",
 		"",
 	} {
-		if got := sourceSection(src, n); got != want {
+		if got := SourceSection(src, n); got != want {
 			t.Errorf("section %d = %q, want %q", n, got, want)
 		}
 	}
@@ -422,7 +464,7 @@ func TestSourceSection(t *testing.T) {
 		"T\n===\n===\n# Next\n":             "T\n===\n===\n",
 		"---\r\nk: v\r\n...\r\nText\n===\n": "Text\n===\n",
 	} {
-		if got := sourceSection(src, 0); got != want {
+		if got := SourceSection(src, 0); got != want {
 			t.Errorf("first section of %q = %q, want %q", src, got, want)
 		}
 	}

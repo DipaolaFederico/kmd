@@ -5,6 +5,8 @@ package cli
 import (
 	"cmp"
 	"context"
+	"errors"
+	"flag"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -48,17 +50,35 @@ func (a aiSettings) describe(eff map[string]string) {
 // aiFlags are the command-line flags of the experimental AI. They exist
 // only in this build, and are not in --help or the completions until the
 // feature graduates (issue #53).
-type aiFlags struct{ setup, check bool }
-
-func (f *aiFlags) register(boolean func(*bool, ...string)) {
-	boolean(&f.setup, "ai-setup")
-	boolean(&f.check, "ai-check")
+type aiFlags struct {
+	setup, check, summary bool
+	ask                   string // the question of --ask
+	asking                bool   // --ask was given, even with ""
 }
 
-func (f aiFlags) asked() bool { return f.setup || f.check }
+func (f *aiFlags) register(fs *flag.FlagSet) {
+	fs.BoolVar(&f.setup, "ai-setup", false, "")
+	fs.BoolVar(&f.check, "ai-check", false, "")
+	fs.BoolVar(&f.summary, "summary", false, "")
+	fs.Func("ask", "", func(q string) error {
+		f.ask, f.asking = q, true
+		return nil
+	})
+}
 
-// runAI runs --ai-setup or --ai-check and returns the exit code.
-func runAI(env Env, f aiFlags, cfg config, a aiSettings) int {
+func (f aiFlags) asked() bool { return f.setup || f.check || f.summary || f.asking }
+
+// runAI runs --ai-setup, --ai-check, --summary or --ask and returns the
+// exit code.
+func runAI(env Env, o options, cfg config, s settings) int {
+	f, a := o.ai, s.ai
+	if countTrue(f.setup, f.check, f.summary, f.asking) > 1 {
+		usageErr(env.Stderr, errors.New("--ai-setup, --ai-check, --summary and --ask are used one at a time"))
+		return 2
+	}
+	if f.summary || f.asking {
+		return answer(env, o, s)
+	}
 	if f.setup {
 		// only to fill in the path: LookPath reads PATH and runs nothing. A
 		// relative result (ErrDot, or a relative PATH entry) is not one a
@@ -86,4 +106,15 @@ func runAI(env Env, f aiFlags, cfg config, a aiSettings) int {
 		return 1
 	}
 	return 0
+}
+
+// countTrue is the number of v that are true: of the flags given.
+func countTrue(v ...bool) int {
+	n := 0
+	for _, b := range v {
+		if b {
+			n++
+		}
+	}
+	return n
 }

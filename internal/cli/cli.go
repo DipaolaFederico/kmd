@@ -218,7 +218,7 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	fs.Var(setFlag{&o.edits}, "set", "")
 	fs.Var(unsetFlag{&o.edits}, "unset", "")
 	boolean(&o.version, "v", "version")
-	o.ai.register(boolean)
+	o.ai.register(fs)
 
 	var rest []string
 	for i, a := range args {
@@ -568,7 +568,7 @@ func Run(env Env) int {
 	case o.showConfig:
 		return showConfig(env, cfg, s)
 	case o.ai.asked():
-		return runAI(env, o.ai, cfg, s.ai)
+		return runAI(env, o, cfg, s)
 	}
 
 	if len(o.files) == 0 {

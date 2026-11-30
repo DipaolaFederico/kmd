@@ -13,9 +13,10 @@ const (
 	// and 25–30 s before the first token on a CPU. Callers prefer the
 	// section on screen and send the whole document only when it Fits.
 	MaxInput = 32 << 10
-	// maxQuestion bounds the user's question, which a prompt in the
-	// viewer or a command-line argument keeps short anyway.
-	maxQuestion = 1 << 10
+	// MaxQuestion bounds the user's question, which a prompt in the
+	// viewer keeps short anyway; --ask refuses a longer one rather than
+	// send it cut.
+	MaxQuestion = 1 << 10
 )
 
 // systemPrompt is fixed: nothing from the document or the user reaches it.
@@ -45,7 +46,7 @@ func Summary(text string) (req Request, truncated bool) {
 // Question builds the request for a question about text (see Summary).
 // The question is cleaned like the document and cut to 1 KiB.
 func Question(text, question string) (req Request, truncated bool) {
-	return build(text, questionTask+cut(clean(question, false, maxQuestion), maxQuestion))
+	return build(text, questionTask+cut(clean(question, false, MaxQuestion), MaxQuestion))
 }
 
 // Fits reports whether Summary and Question would send text whole. The
